@@ -34,7 +34,8 @@ def isolated_database(tmp_path_factory, monkeypatch):
         from agent import db, layout
         from tools.memory import backend as memory_backend
     except ImportError:
-        return  # backend dependencies are not installed (the CI deployment-config check): nothing to isolate
+        yield  # backend dependencies are not installed (the CI deployment-config check): nothing to isolate
+        return
 
     project = tmp_path_factory.mktemp("project")
     root = project / "backend" / "runtime"  # the same shape as the real one, so project-relative paths look real
