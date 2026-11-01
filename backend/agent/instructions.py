@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from agent.atomic import write_text_atomic
 from agent.config import PROJECT_ROOT
 
 INSTRUCTION_PATH = PROJECT_ROOT / "data" / "instruction.md"
@@ -23,7 +24,7 @@ DEFAULT_INSTRUCTION = """
 def ensure_instruction_file() -> Path:
     INSTRUCTION_PATH.parent.mkdir(parents=True, exist_ok=True)
     if not INSTRUCTION_PATH.exists():
-        INSTRUCTION_PATH.write_text(DEFAULT_INSTRUCTION + "\n", encoding="utf-8")
+        write_text_atomic(INSTRUCTION_PATH, DEFAULT_INSTRUCTION + "\n")
     return INSTRUCTION_PATH
 
 
@@ -33,4 +34,4 @@ def load_instruction() -> str:
 
 
 def save_instruction(content: str) -> None:
-    ensure_instruction_file().write_text(content.rstrip() + "\n", encoding="utf-8")
+    write_text_atomic(ensure_instruction_file(), content.rstrip() + "\n")

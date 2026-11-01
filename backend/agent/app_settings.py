@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from agent.atomic import write_text_atomic
 from agent.config import PROJECT_ROOT
 
 DEFAULT_LEVEL = "L2"  # same as tools.security.DEFAULT_LEVEL (importing tools here would be circular; a test checks it)
@@ -26,6 +27,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "web_search_mode": "auto",
         "web_search_provider": "duckduckgo",
         "web_search_auto_switch": True,
+        "memory_auto": True,
         "rag_mode": "auto",
         "rag_include_knowledge": True,
         "rag_include_memory": True,
@@ -94,7 +96,7 @@ def save_app_settings(settings: dict[str, Any], path: Path | None = None, *, all
             normalized["security"] = copy.deepcopy(DEFAULT_SETTINGS["security"])
     target = path or local_settings_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(normalized, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_text_atomic(target, json.dumps(normalized, ensure_ascii=False, indent=2) + "\n")
     return load_app_settings()
 
 
@@ -166,6 +168,7 @@ def normalize_app_settings(raw: dict[str, Any]) -> dict[str, Any]:
         "rag_include_memory",
         "rag_include_skills",
         "web_search_auto_switch",
+        "memory_auto",
         "developer_mode",
     ]:
         chat[key] = bool(chat.get(key, DEFAULT_SETTINGS["chat"][key]))

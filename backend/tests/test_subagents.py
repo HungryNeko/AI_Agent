@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 from fastapi.testclient import TestClient
 
-from agent import server, session_store, subagents, wakeups
+from agent import layout, server, session_store, subagents, wakeups
 from tools.request import build_openai_tools, parse_openai_tool_calls
 from tools.settings import make_tool_settings
 from tools.subagent import SubagentRequest, SubagentTask
@@ -16,8 +16,6 @@ REAL_SCHEDULE_WAKE = wakeups.schedule_wake
 
 @pytest.fixture(autouse=True)
 def isolated(tmp_path, monkeypatch):
-    monkeypatch.setattr(session_store, "CONVERSATION_ROOT", tmp_path / "conversations")
-    monkeypatch.setattr(subagents, "ROOT", tmp_path / "subagents")
     monkeypatch.setattr(subagents, "MANAGER", subagents.SubagentManager())
     wakeups._RUNTIMES.clear()
     monkeypatch.setattr(wakeups, "WAKE_DEBOUNCE_SECONDS", 0.0)
@@ -180,7 +178,7 @@ def test_agents_are_persisted_and_interrupted_ones_are_marked(monkeypatch):
     fresh = subagents.SubagentManager()
     loaded = fresh.require("c1", agent["id"])
     assert loaded.status == "done" and loaded.result
-    path = subagents.ROOT / "c1" / f"{agent['id']}.json"
+    path = layout.subdir("c1", "subagents") / f"{agent['id']}.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     data["status"] = "running"
     path.write_text(json.dumps(data), encoding="utf-8")
@@ -366,7 +364,7 @@ def test_background_agent_survives_its_turn_and_is_recorded(monkeypatch, isolate
     agent_id = out["agents"][0]["id"]
     assert out["agents"][0]["background"] is True
     assert subagents.MANAGER.close_run("c1", "run1") == []  # deliberate: not killed
-    registry = json.loads((subagents.ROOT / "c1" / "_background.json").read_text(encoding="utf-8"))
+    registry = json.loads((layout.subdir("c1", "subagents") / "_background.json").read_text(encoding="utf-8"))
     assert [a["id"] for a in registry["background"]] == [agent_id] and registry["killed"] == []
     assert wait_for(lambda: bool(isolated))
     assert subagents.MANAGER.require("c1", agent_id).status == "done"
@@ -385,7 +383,7 @@ def test_timed_out_blocking_wait_hands_the_agent_over_to_the_background(monkeypa
 def test_cancel_kills_the_agents_child_processes(monkeypatch):
     import sys
 
-    from tools import procs
+    from tools.code import procs as procs
 
     started = threading.Event()
 
@@ -415,18 +413,18 @@ def test_deleting_the_conversation_and_shutdown_kill_everything(monkeypatch):
     monkeypatch.setattr(subagents, "stream_turn", responsive())
     first = spawn_listed([SubagentTask("bg", "x", task_id="t1")], wait=False)["agents"][0]["id"]
     subagents.MANAGER.close_conversation("c1")
-    assert not (subagents.ROOT / "c1").exists() and subagents.MANAGER.get("c1", first) is None
+    assert not (layout.subdir("c1", "subagents")).exists() and subagents.MANAGER.get("c1", first) is None
 
     second = spawn_listed([SubagentTask("bg2", "x", task_id="t1")], wait=False, cid="c2")["agents"][0]["id"]
     subagents.MANAGER.shutdown()
-    saved = json.loads((subagents.ROOT / "c2" / f"{second}.json").read_text(encoding="utf-8"))
+    saved = json.loads((layout.subdir("c2", "subagents") / f"{second}.json").read_text(encoding="utf-8"))
     assert saved["status"] == "interrupted" and saved["kill_reason"] == "server shutdown"
-    registry = json.loads((subagents.ROOT / "c2" / "_background.json").read_text(encoding="utf-8"))
+    registry = json.loads((layout.subdir("c2", "subagents") / "_background.json").read_text(encoding="utf-8"))
     assert registry["killed"][0]["name"] == "bg2"
 
 
 def test_file_locks_share_readers_exclude_writers_and_name_the_holder(tmp_path):
-    from tools import filelock
+    from tools.files import lock as filelock
 
     target = tmp_path / "data.txt"
     target.write_text("x", encoding="utf-8")
@@ -460,9 +458,11 @@ def test_file_locks_share_readers_exclude_writers_and_name_the_holder(tmp_path):
 
 
 def test_file_tools_take_the_locks(tmp_path, monkeypatch):
-    from tools import filelock, fileEditor, fileReader
-    from tools.fileEditor import FileEditRequest
-    from tools.fileReader import FileReadRequest
+    from tools.files import lock as filelock
+    from tools.files import editor as fileEditor
+    from tools.files import reader as fileReader
+    from tools.files.editor import FileEditRequest
+    from tools.files.reader import FileReadRequest
     from tools.settings import FileEditorSettings, FileReaderSettings
 
     target = tmp_path / "notes.txt"
@@ -497,8 +497,9 @@ def test_file_tools_take_the_locks(tmp_path, monkeypatch):
 def lost_update_scenario(tmp_path, *, guarded=True, iterations=10):
     """Two agents each do `iterations` x (read -> +1 -> write back whole file) on one counter file."""
 
-    from tools import fileEditor, procs
-    from tools.fileEditor import FileEditRequest
+    from tools.files import editor as fileEditor
+    from tools.code import procs as procs
+    from tools.files.editor import FileEditRequest
     from tools.settings import FileEditorSettings
 
     settings_ = FileEditorSettings(root=str(tmp_path))
@@ -540,8 +541,9 @@ def test_concurrent_read_modify_write_loses_no_updates(tmp_path):
 
 
 def test_overwrite_is_refused_when_the_file_changed_since_it_was_read(tmp_path):
-    from tools import fileEditor, procs
-    from tools.fileEditor import FileEditRequest
+    from tools.files import editor as fileEditor
+    from tools.code import procs as procs
+    from tools.files.editor import FileEditRequest
     from tools.settings import FileEditorSettings
 
     settings_ = FileEditorSettings(root=str(tmp_path))
@@ -567,8 +569,8 @@ def test_overwrite_is_refused_when_the_file_changed_since_it_was_read(tmp_path):
 
 
 def test_single_agent_flows_are_not_slowed_down_by_the_check(tmp_path):
-    from tools import fileEditor
-    from tools.fileEditor import FileEditRequest
+    from tools.files import editor as fileEditor
+    from tools.files.editor import FileEditRequest
     from tools.settings import FileEditorSettings
 
     settings_ = FileEditorSettings(root=str(tmp_path))

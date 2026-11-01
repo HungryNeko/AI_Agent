@@ -9,6 +9,7 @@
     "web_search_mode": "auto",
     "web_search_provider": "duckduckgo",
     "web_search_auto_switch": true,
+    "memory_auto": true,
     "rag_mode": "auto",
     "rag_include_knowledge": true,
     "rag_include_memory": true,

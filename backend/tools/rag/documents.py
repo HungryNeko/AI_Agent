@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from tools import memory, skills
+from tools.memory import searchable
 from tools.rag import paths
 from tools.rag.models import RagDocument
 from tools.settings import RagSettings
@@ -30,12 +31,25 @@ def iter_documents(settings: RagSettings, *, read_text: bool = True) -> list[Rag
             document("memory", memory.read_text_file, path)
             for path in unique_paths(memory.iter_memory_files, [settings.memory_root, settings.user_memory_root])
         )
+    if settings.include_memory:
+        documents.extend(structured_memory_documents(read_text))
     if settings.include_skills:
         documents.extend(
             document("skill", skills.read_text_file, path)
             for path in unique_paths(skills.iter_skill_files, [settings.skills_root, settings.user_skills_root])
         )
     return documents
+
+
+def structured_memory_documents(read_text: bool) -> list[RagDocument]:
+    """The structured long-term memories (`tools/memory`), under virtual paths; an unreadable store adds nothing."""
+
+    try:
+        items = searchable.items()
+    except Exception:  # noqa: BLE001 - the memory store must never stop the knowledge index
+        return []
+    root = paths.project_root()
+    return [RagDocument("memory", root / item.path, item.text if read_text else "", item.mtime_ns, item.size) for item in items]
 
 
 def unique_paths(lister, roots: list[str]) -> list[Path]:

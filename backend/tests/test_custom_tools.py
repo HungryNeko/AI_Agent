@@ -1,6 +1,7 @@
-from tools import createTool, plan
-from tools.createTool import CreateToolRequest
-from tools.plan import PlanRequest
+from tools.code import custom as createTool
+from tools.chat import plan as plan
+from tools.code.custom import CreateToolRequest
+from tools.chat.plan import PlanRequest
 
 
 def test_custom_tool_save_read_and_schema(tmp_path, monkeypatch):

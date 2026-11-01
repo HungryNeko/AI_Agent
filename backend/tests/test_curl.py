@@ -1,6 +1,6 @@
 import pytest
 
-from tools import curl
+from tools.web import curl as curl
 from tools.settings import CurlSettings
 
 

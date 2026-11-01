@@ -26,6 +26,33 @@ def isolated_app_settings(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(app_settings, "SETTINGS_PATH", path)
 
 
+@pytest.fixture(autouse=True)
+def isolated_database(tmp_path_factory, monkeypatch):
+    """Every test gets its own database and conversation folders, never the developer's backend/runtime."""
+
+    try:
+        from agent import db, layout
+        from tools.memory import backend as memory_backend
+    except ImportError:
+        return  # backend dependencies are not installed (the CI deployment-config check): nothing to isolate
+
+    project = tmp_path_factory.mktemp("project")
+    root = project / "backend" / "runtime"  # the same shape as the real one, so project-relative paths look real
+    monkeypatch.setenv("AI_AGENT_DB", str(root / "app.db"))
+    monkeypatch.setenv("AI_AGENT_MEMORY_EXTRACT", "0")  # no helper-model calls in the background of a test
+    monkeypatch.setenv("AI_AGENT_MEMORY_DB", str(root / "user_data" / "memory.db"))
+    monkeypatch.setattr(layout, "PROJECT_ROOT", project)
+    monkeypatch.setattr(layout, "RUNTIME_ROOT", root)
+    monkeypatch.setattr(layout, "CONVERSATION_ROOT", root / "conversations")
+    monkeypatch.setattr(layout, "LOOSE_UPLOAD_ROOT", root / "uploads")
+    layout._UPLOAD_HOME.clear()
+    db.close_all()
+    memory_backend.close_all()
+    yield
+    db.close_all()
+    memory_backend.close_all()
+
+
 class RagEnv:
     """A throw-away project for RAG tests: every source lives in tmp_path, nothing from the real data folders."""
 

@@ -4,11 +4,6 @@ from fastapi.testclient import TestClient
 from agent import server, session_store, titles
 
 
-@pytest.fixture(autouse=True)
-def isolated_conversations(tmp_path, monkeypatch):
-    monkeypatch.setattr(session_store, "CONVERSATION_ROOT", tmp_path / "conversations")
-
-
 def make_state(turns):
     messages = [{"role": "system", "content": "rules"}]
     for n in range(turns):

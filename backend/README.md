@@ -7,28 +7,34 @@ This backend is intentionally small while learning LangGraph.
 ```text
 backend/
   agent/
-    config.py      # load .env and data/api_configs.json
-    llm.py         # call OpenAI-compatible /chat/completions
-    graph.py       # LangGraph state flow and tool loop
-    cli.py         # plain argparse CLI and chat loop
+    config.py          # load .env and data/api_configs.json
+    llm.py             # call OpenAI-compatible /chat/completions
+    graph.py           # LangGraph state flow and tool loop
+    server.py          # FastAPI app and the /api endpoints
+    session_store.py   # conversations (SQLite facade); db/ is the only code that writes SQL
+    layout.py          # where a conversation's files live (backend/runtime/conversations/<id>/)
+    migrate/           # moves old JSON/shared-folder data to the current layout (also scripts/migrate_storage.py)
+    cli.py             # plain argparse CLI and chat loop
   prompts/
-    context.py     # compressed context summary prompt
-    system.py      # build the system prompt
-    tools.py       # build the available-tool prompt section
-  tools/
-    settings.py    # system-side tool config
-    request.py     # OpenAI tool schemas and tool_call parsing
-    executor.py    # execute tool calls and format tool results
-    WebSearch.py   # web search
-    curl.py        # direct public HTTP API GET tool
-    python.py      # Python analysis/plotting/local scripting tool
-    fileEditor.py  # project-scoped anchor-based file editor
-    memory.py      # file-backed memory helpers
-    skills.py      # file-backed skill helpers
-    rag.py         # search data/knowledge, data/memory, data/skills
-    mcp.py         # configured MCP stdio client
+    context.py         # compressed context summary prompt
+    system.py          # build the system prompt
+    tools.py           # build the available-tool prompt section
+  tools/               # one folder per feature
+    settings.py        # system-side tool config
+    executor.py        # execute tool calls and format tool results
+    request/           # OpenAI tool schemas and tool_call parsing
+    files/             # fileReader, fileEditor, file locks
+    web/               # web search, curl, the provider's own search/fetch
+    code/              # python, shell, processes, bridge, custom tools, saved parameters
+    chat/              # question, approval, plan, todo checklist
+    app/               # automation, settings tool, models, history
+    mcp/               # configured MCP client (stdio and Streamable HTTP)
+    memory/            # core memory + long-term memories on a LangGraph store
+    rag/               # hybrid search over data/knowledge, memory and skills
+    skills.py          # file-backed skill helpers
   scripts/
-    simple_chat.py # run the CLI with python directly
+    simple_chat.py     # run the CLI with python directly
+    migrate_storage.py # migrate an old runtime folder (see docs/storage.md)
 ```
 
 
@@ -125,11 +131,13 @@ the turn, and `-1` allows unlimited rounds. If a non-negative limit is reached,
 the backend makes one final model call without tools so the user gets a final
 explanation instead of a hard graph error.
 
+The `shell` tool (on whenever Python mode is on, Agent mode only) runs one command line for installs, git, builds and system checks, with the permissions of the security level (unprivileged user at L2, the backend itself at L3).
+
 Python mode lets the model run Python for math, statistics, data analysis,
 plotting, and local scripting. The Python current working directory is the
 artifact directory, so code should save generated files with relative names such
 as `chart.png`. Generated files are written under
-`backend/runtime/python_runs/...` and returned as artifact paths:
+`backend/runtime/conversations/<id>/runs/...` and returned as artifact paths:
 
 ```powershell
 python backend\scripts\simple_chat.py --python-mode auto "Use python to calculate the mean of [2, 4, 6] and plot y=x^2 for x=1..5."
@@ -233,8 +241,8 @@ $env:AI_AGENT_LOG_DIR = "D:\tmp\ai-agent-logs"
 
 The first system prompt includes fixed rules plus `data/instruction.md`.
 Later turns refresh current time, available tools, RAG context, and optional
-compressed summary, but they do not re-inject the instruction file. Conversation JSON is saved under
-`backend/runtime/conversations`; compression shortens active model context but
+compressed summary, but they do not re-inject the instruction file. Conversations are saved in the SQLite
+database `backend/runtime/app.db` (their files in `backend/runtime/conversations/<id>/`, see `docs/storage.md`); compression shortens active model context but
 does not delete the full saved history, which the `history` tool can read.
 RAG builds a local TF-IDF vector index at `backend/runtime/rag_index/index.pkl`
 and searches chunks with cosine similarity. The `/api/rag/reindex` endpoint
@@ -315,8 +323,8 @@ object codec is executed. Only successful Python runs publish their exported var
 `load_parameter(ref, path="")` returns the stored Python value or a selected child
 without conversion; omit `path` to load the complete value.
 
-Values live in `backend/runtime/parameters/<conversation_id>` until deleted. Saved
-conversation JSON contains only metadata and reference snapshots. Compression keeps
+Values live in `backend/runtime/conversations/<conversation_id>/parameters` until deleted. Saved
+conversations contain only metadata and reference snapshots. Compression keeps
 values; branches copy only refs visible at the selected event and keep independent
 data. Reusing a name creates a new version/ref. `list` recovers refs, `inspect` returns
 metadata by default (`limit=1..20` opts into a bounded preview), and `delete` removes a

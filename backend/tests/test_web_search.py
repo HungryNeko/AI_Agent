@@ -1,6 +1,6 @@
 import pytest
 
-from tools.WebSearch import normalize_tavily_results, search
+from tools.web.search import normalize_tavily_results, search
 from tools.settings import WebSearchSettings, make_tool_settings
 
 
@@ -60,7 +60,7 @@ def test_search_calls_duckduckgo(monkeypatch):
                 }
             ]
 
-    monkeypatch.setattr("tools.WebSearch.import_ddgs", lambda: FakeDDGS)
+    monkeypatch.setattr("tools.web.search.import_ddgs", lambda: FakeDDGS)
 
     results = search("LangGraph", WebSearchSettings(mode="auto", provider="duckduckgo"))
 
@@ -99,7 +99,7 @@ def test_search_calls_tavily(monkeypatch):
         return FakeResponse()
 
     monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
-    monkeypatch.setattr("tools.WebSearch.httpx.post", fake_post)
+    monkeypatch.setattr("tools.web.search.httpx.post", fake_post)
 
     settings = make_tool_settings(
         web_search_mode="auto",
@@ -139,7 +139,7 @@ def test_search_calls_searxng(monkeypatch):
         calls["timeout"] = timeout
         return FakeResponse()
 
-    monkeypatch.setattr("tools.WebSearch.httpx.get", fake_get)
+    monkeypatch.setattr("tools.web.search.httpx.get", fake_get)
 
     results = search(
         "LangGraph",

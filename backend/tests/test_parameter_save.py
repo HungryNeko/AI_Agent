@@ -7,7 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agent import graph, server, session_store
-from tools import createTool, mcp, parameterSave
+from tools import mcp
+from tools.code import custom as createTool
+from tools.code import parameters as parameterSave
 from tools.executor import execute_tool
 from tools.request import parameter_tool, parse_openai_tool_calls
 from tools.settings import make_tool_settings
@@ -15,8 +17,6 @@ from tools.settings import make_tool_settings
 
 @pytest.fixture(autouse=True)
 def local_storage(tmp_path, monkeypatch):
-    monkeypatch.setattr(parameterSave, "PARAMETER_ROOT", tmp_path / "parameters")
-    monkeypatch.setattr(session_store, "CONVERSATION_ROOT", tmp_path / "conversations")
     monkeypatch.setattr(createTool, "CUSTOM_TOOL_ROOT", tmp_path / "custom_tools")
 
 
@@ -190,9 +190,9 @@ def test_parameter_schema_documents_paths_and_type_inference():
 def test_mcp_application_paths_and_python_child_load(tmp_path, monkeypatch):
     rows = [{"asking_price": 1000}, {"asking_price": 2000}]
     value = {"content": "DO_NOT_SEND_DATA", "data": {"rows": rows}, "success": True, "error": None}
-    monkeypatch.setattr(mcp, "require_server", lambda *args: {})
+    monkeypatch.setattr(mcp.tool, "require_server", lambda *args: {})
     monkeypatch.setattr(
-        mcp, "run_session", lambda *args, **kwargs: {"result": {"structuredContent": value}}
+        mcp.tool, "run_session", lambda *args, **kwargs: {"result": {"structuredContent": value}}
     )
     settings = settings_for(tmp_path)
     call = {
@@ -274,8 +274,8 @@ def test_large_mcp_is_saved_before_truncation_and_references_are_expanded(tmp_pa
             return {"result": {"structuredContent": {"count": len(params["arguments"]["rows"])}}}
         return {"result": {"structuredContent": {"rows": rows}}}
 
-    monkeypatch.setattr(mcp, "require_server", lambda *args: {})
-    monkeypatch.setattr(mcp, "run_session", fake_session)
+    monkeypatch.setattr(mcp.tool, "require_server", lambda *args: {})
+    monkeypatch.setattr(mcp.tool, "run_session", fake_session)
     settings = settings_for(tmp_path, mcp_mode="auto")
     result = run_parameter(
         settings,
@@ -321,9 +321,9 @@ def test_large_mcp_is_saved_before_truncation_and_references_are_expanded(tmp_pa
 
 
 def test_mcp_json_text_and_errors(tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp, "require_server", lambda *args: {})
+    monkeypatch.setattr(mcp.tool, "require_server", lambda *args: {})
     monkeypatch.setattr(
-        mcp,
+        mcp.tool,
         "run_session",
         lambda *args, **kwargs: {
             "result": {
@@ -347,7 +347,7 @@ def test_mcp_json_text_and_errors(tmp_path, monkeypatch):
     }
     run_parameter(settings, arguments)
     monkeypatch.setattr(
-        mcp,
+        mcp.tool,
         "run_session",
         lambda *args, **kwargs: {
             "result": {
@@ -662,9 +662,9 @@ def test_graph_large_mcp_to_normal_fit_plot_keeps_data_out_of_context(tmp_path, 
         {"rent": 1000 + index % 500, "private": "RAW_DATA_MUST_STAY_BACKEND"}
         for index in range(6000)
     ]
-    monkeypatch.setattr(mcp, "require_server", lambda *args: {})
+    monkeypatch.setattr(mcp.tool, "require_server", lambda *args: {})
     monkeypatch.setattr(
-        mcp,
+        mcp.tool,
         "run_session",
         lambda *args, **kwargs: {"result": {"structuredContent": {"rows": rows}}},
     )

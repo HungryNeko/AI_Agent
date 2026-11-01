@@ -10,10 +10,11 @@ from fastapi.testclient import TestClient
 
 from agent import app_settings, graph, netguard, server
 from tools import executor, mcp, security
-from tools import python as python_tool
-from tools.fileEditor import FileEditRequest
-from tools import fileEditor, fileReader
-from tools.fileReader import FileReadRequest
+from tools.code import python as python_tool
+from tools.files.editor import FileEditRequest
+from tools.files import editor as fileEditor
+from tools.files import reader as fileReader
+from tools.files.reader import FileReadRequest
 from tools.request import ToolRequest, build_openai_tools
 from tools.settings import FileEditorSettings, FileReaderSettings, PythonSettings, make_tool_settings
 
@@ -100,7 +101,7 @@ def test_the_level_survives_every_generic_settings_write(settings_files):
         app_settings.patch_app_settings({"security": {"level": "L3"}})
     app_settings.save_app_settings({"chat": {"model": "x"}, "security": {"level": "L3"}})  # a full replace cannot raise it
     assert app_settings.load_app_settings()["security"]["level"] == "L1"
-    from tools import appSettings
+    from tools.app import settings_tool as appSettings
 
     with pytest.raises(ValueError):
         appSettings.execute(appSettings.SettingsRequest(action="update", patch={"security": {"level": "L3"}}))
@@ -229,7 +230,7 @@ def test_stdio_mcp_servers_get_no_copy_of_the_backends_secrets_when_unprivileged
 
 
 def test_the_bridge_cannot_reach_mcp_at_l1(level):
-    from tools.bridge import ToolBridge
+    from tools.code.bridge import ToolBridge
 
     level["value"] = "L1"
     with pytest.raises(security.SecurityError):

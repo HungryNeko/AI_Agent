@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
+from agent.atomic import write_text_atomic
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BACKEND_ROOT = PROJECT_ROOT / "backend"
@@ -63,7 +64,7 @@ def save_config(data: dict[str, Any], path: Path | None = None) -> dict[str, Any
     saved = copy.deepcopy(data)
     if target.resolve() == local_config_path().resolve():
         saved["_replace_base"] = True
-    target.write_text(json.dumps(saved, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_text_atomic(target, json.dumps(saved, ensure_ascii=False, indent=2) + "\n")
     from tools import security
 
     security.protect_file(target)
@@ -366,6 +367,7 @@ def load_system_prompt(
     mcp_mode: str = "off",
     history_mode: str = "off",
     instruction_text: str | None = None,
+    core_memory: str = "",
     rag_context: str | None = None,
     web_search_results: list[str] | None = None,
     rag_results: list[str] | None = None,
@@ -387,6 +389,7 @@ def load_system_prompt(
         mcp_mode=mcp_mode,
         history_mode=history_mode,
         instruction_text=instruction_text,
+        core_memory=core_memory,
         rag_context=rag_context,
         web_search_results=web_search_results,
         rag_results=rag_results,

@@ -189,8 +189,7 @@ def run_wake_turn(conversation_id: str, items: list[dict[str, Any]], owner: str)
 
     from agent import graph
 
-    path = session_store.conversation_path(conversation_id)
-    if not path.exists():
+    if not session_store.conversation_exists(conversation_id):
         return True  # the conversation was deleted; nothing to wake
     conversation = session_store.read_conversation(conversation_id)
     state = dict(conversation.get("state") or {})
@@ -203,6 +202,7 @@ def run_wake_turn(conversation_id: str, items: list[dict[str, Any]], owner: str)
     base_rev = int(state.get("rev") or 0)
     state["conversation_id"] = conversation_id
     state["run_id"] = run_id
+    state["memory_readonly"] = True  # nobody asked in this turn: the memory is not changed
     message, display = build_wake_message(items)
 
     turn_events: list[dict[str, Any]] = []

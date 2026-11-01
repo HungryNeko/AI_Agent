@@ -1,7 +1,7 @@
 import json
 
 from agent import config
-from tools import models
+from tools.app import models as models
 
 
 class FakeResponse:

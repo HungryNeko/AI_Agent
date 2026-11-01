@@ -34,6 +34,7 @@ L1_TOOLS = frozenset(
         "fileReader",
         "model",
         "plan",
+        "todo",
         "question",
         "approval",
     }

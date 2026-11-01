@@ -163,7 +163,7 @@ def test_deepseek_works_out_of_the_box_and_other_providers_do_not():
 
 
 def test_endpoint_urls_do_not_double_the_version_segment():
-    from tools import nativeWeb
+    from tools.web import native as nativeWeb
 
     assert nativeWeb.endpoint_url("https://api.deepseek.com/v1", "/v1/tools/search") == "https://api.deepseek.com/v1/tools/search"
     assert nativeWeb.endpoint_url("https://api.deepseek.com", "/v1/tools/fetch") == "https://api.deepseek.com/v1/tools/fetch"
@@ -214,7 +214,7 @@ class FakeResponse:
 def run_hosted(monkeypatch, request, response):
     from dataclasses import replace
 
-    from tools import nativeWeb
+    from tools.web import native as nativeWeb
 
     sent = []
     monkeypatch.setattr(config, "get_model_config", lambda model=None: deepseek_config())
@@ -224,7 +224,7 @@ def run_hosted(monkeypatch, request, response):
 
 
 def test_search_calls_the_provider_endpoint_with_the_provider_key(monkeypatch):
-    from tools.nativeWeb import NativeWebRequest
+    from tools.web.native import NativeWebRequest
 
     body = {"results": [{"title": "DeepSeek V4", "url": "https://x.example/a", "summary": "S" * 2000, "site_name": "X", "date": "2026-10-01"}]}
     text, sent = run_hosted(monkeypatch, NativeWebRequest(kind="search", query="DeepSeek V4 release", count=3), FakeResponse(200, body))
@@ -238,8 +238,8 @@ def test_search_calls_the_provider_endpoint_with_the_provider_key(monkeypatch):
 
 
 def test_fetch_returns_bounded_markdown(monkeypatch):
-    from tools import nativeWeb
-    from tools.nativeWeb import NativeWebRequest
+    from tools.web import native as nativeWeb
+    from tools.web.native import NativeWebRequest
 
     page = {"title": "Article", "content": "# Heading\n" + "x" * 50_000}
     text, sent = run_hosted(monkeypatch, NativeWebRequest(kind="fetch", url="https://example.com/a"), FakeResponse(200, page))
@@ -250,7 +250,7 @@ def test_fetch_returns_bounded_markdown(monkeypatch):
 
 @pytest.mark.parametrize("status, hint", [(402, "insufficient balance"), (429, "rate limit"), (403, "blocked"), (401, "rejected")])
 def test_provider_errors_become_readable_tool_errors(monkeypatch, status, hint):
-    from tools.nativeWeb import NativeWebRequest
+    from tools.web.native import NativeWebRequest
 
     error = {"error": {"message": "boom", "type": "x", "code": "c"}}
     with pytest.raises(ValueError, match=hint):

@@ -5,9 +5,10 @@ Every module calls `paths.project_root()` through this module, so tests patch on
 
 from __future__ import annotations
 
-import os
 from datetime import UTC, datetime
 from pathlib import Path
+
+from agent.atomic import write_bytes_atomic
 
 
 def project_root() -> Path:
@@ -52,7 +53,4 @@ def utc_now() -> str:
 def write_atomic(path: Path, data: bytes) -> None:
     """Write a file so that a concurrent reader sees the old or the new content, never half of it."""
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    temporary.write_bytes(data)
-    os.replace(temporary, path)
+    write_bytes_atomic(path, data)

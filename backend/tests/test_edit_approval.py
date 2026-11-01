@@ -117,7 +117,6 @@ def test_the_server_applies_the_saved_edit_when_the_user_approves(tmp_path, monk
 
     from agent import server
 
-    monkeypatch.setattr(server.session_store, "CONVERSATION_ROOT", tmp_path / "conversations")
     seen = []
 
     def fake_complete(messages, *, model=None, tools=None, **kwargs):

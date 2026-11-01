@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from tools.rag import fusion
+from tools.memory import searchable
 from tools.rag.citations import cite_tag
 from tools.rag.index import RagIndex, ensure_index, load_index
 from tools.rag.options import normalize_method, normalize_sources
@@ -167,6 +168,10 @@ def run_search(request: RagRequest, settings: RagSettings) -> str:
         limit=request.limit,
         sources=request.sources,
     )
+    try:
+        searchable.touch_paths([chunk.path for chunk in outcome.results])  # a long-term memory that is found counts as used
+    except Exception:  # noqa: BLE001 - bookkeeping must not break a search
+        pass
     return format_outcome(outcome)
 
 

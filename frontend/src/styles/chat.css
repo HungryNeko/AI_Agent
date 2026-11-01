@@ -1465,3 +1465,57 @@
   vertical-align: baseline;
   overflow-wrap: anywhere;
 }
+
+.todoPanel {
+  margin: 0 auto 6px;
+  width: min(100%, var(--chat-width, 820px));
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 12.5px;
+}
+
+.todoPanel summary {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  cursor: pointer;
+  color: var(--text-2);
+}
+
+.todoPanel .taskList {
+  margin-top: 6px;
+}
+
+.memoryNotice {
+  display: grid;
+  gap: 3px;
+  margin: 2px 0 6px;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+
+.memoryNotice p {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin: 0;
+}
+
+.memoryNotice svg {
+  flex: none;
+  align-self: center;
+}
+
+.memoryNotice p.isChanged span {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.memoryNotice small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

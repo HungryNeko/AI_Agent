@@ -143,7 +143,7 @@ def test_mcp_streamable_http_lists_tools(tmp_path, monkeypatch):
         kwargs["transport"] = transport
         return real_client(*args, **kwargs)
 
-    monkeypatch.setattr(mcp.httpx, "Client", make_client)
+    monkeypatch.setattr(httpx, "Client", make_client)
     config = tmp_path / "servers.json"
     config.write_text(
         json.dumps(
@@ -211,7 +211,7 @@ def test_mcp_rejects_disabled_server(tmp_path):
 
 
 def test_mcp_expands_content_base64_from_uploaded_path(tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp, "project_root", lambda: tmp_path)
+    monkeypatch.setattr(mcp.paths, "project_root", lambda: tmp_path)
     upload = tmp_path / "backend" / "runtime" / "uploads" / "upload-1" / "photo.png"
     upload.parent.mkdir(parents=True)
     upload.write_bytes(b"image-bytes")
@@ -237,7 +237,7 @@ def test_mcp_expands_content_base64_from_uploaded_path(tmp_path, monkeypatch):
 
 
 def test_mcp_expands_file_placeholders_inside_batch_upload_url(tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp, "project_root", lambda: tmp_path)
+    monkeypatch.setattr(mcp.paths, "project_root", lambda: tmp_path)
     upload = tmp_path / "backend" / "runtime" / "uploads" / "upload-2" / "a b.jpg"
     upload.parent.mkdir(parents=True)
     upload.write_bytes(b"jpg-bytes")
@@ -261,19 +261,19 @@ def test_mcp_expands_file_placeholders_inside_batch_upload_url(tmp_path, monkeyp
 
 
 def test_mcp_call_tool_uses_expanded_file_arguments(tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp, "project_root", lambda: tmp_path)
+    monkeypatch.setattr(mcp.paths, "project_root", lambda: tmp_path)
     upload = tmp_path / "backend" / "runtime" / "uploads" / "upload-3" / "doc.bin"
     upload.parent.mkdir(parents=True)
     upload.write_bytes(b"abc")
     captured = {}
 
-    monkeypatch.setattr(mcp, "require_server", lambda name, settings: {"transport": "stdio", "command": "unused"})
+    monkeypatch.setattr(mcp.tool, "require_server", lambda name, settings: {"transport": "stdio", "command": "unused"})
 
     def fake_run_session(server, settings, *, method, params):
         captured["params"] = params
         return {"jsonrpc": "2.0", "id": 2, "result": {"content": [{"type": "text", "text": "ok"}]}}
 
-    monkeypatch.setattr(mcp, "run_session", fake_run_session)
+    monkeypatch.setattr(mcp.tool, "run_session", fake_run_session)
 
     result = mcp.call_tool(
         "local",
@@ -289,17 +289,17 @@ def test_mcp_call_tool_uses_expanded_file_arguments(tmp_path, monkeypatch):
 
 
 def test_mcp_rejects_base64_placeholder_outside_uploads(tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp, "project_root", lambda: tmp_path)
+    monkeypatch.setattr(mcp.paths, "project_root", lambda: tmp_path)
     secret = tmp_path / "data" / "secret.txt"
     secret.parent.mkdir()
     secret.write_text("secret", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="backend/runtime/uploads"):
+    with pytest.raises(ValueError, match="uploaded files"):
         mcp.prepare_mcp_arguments({"content_base64_from_file": "data/secret.txt"})
 
 
 def test_mcp_extracts_standard_image_content_to_artifact(tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp, "project_root", lambda: tmp_path)
+    monkeypatch.setattr(mcp.paths, "project_root", lambda: tmp_path)
     response = {
         "jsonrpc": "2.0",
         "id": 2,
@@ -323,7 +323,7 @@ def test_mcp_extracts_standard_image_content_to_artifact(tmp_path, monkeypatch):
 
 
 def test_mcp_extracts_body_base64_inside_text_json(tmp_path, monkeypatch):
-    monkeypatch.setattr(mcp, "project_root", lambda: tmp_path)
+    monkeypatch.setattr(mcp.paths, "project_root", lambda: tmp_path)
     text = json.dumps(
         {
             "status_code": 200,

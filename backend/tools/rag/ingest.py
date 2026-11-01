@@ -6,9 +6,11 @@ import re
 from pathlib import Path
 from typing import Any
 
-from tools.fileReader import FileReadRequest
-from tools.fileReader import read as read_file
-from tools.fileReader import resolve_path as resolve_reader_path
+from agent import layout
+from agent.atomic import write_text_atomic
+from tools.files.reader import FileReadRequest
+from tools.files.reader import read as read_file
+from tools.files.reader import resolve_path as resolve_reader_path
 from tools.rag import paths
 from tools.rag.models import BuildOptions, RagRequest
 from tools.rag.options import normalize_split_mode, saved_build_options
@@ -35,8 +37,7 @@ def ingest_uploaded_file(request: RagRequest, settings: RagSettings, options: Bu
         max_output_chars=MAX_INGESTED_CHARACTERS,
     )
     source = resolve_reader_path(request.path, reader_settings)
-    uploads = (root / "backend" / "runtime" / "uploads").resolve()
-    if not paths.is_relative_to(source, uploads):
+    if not layout.is_upload_path(paths.relative_path(source)):
         raise ValueError("rag ingest accepts uploaded files only.")
     extracted = read_file(FileReadRequest(path=str(source), max_chars=MAX_INGESTED_CHARACTERS), reader_settings)
     content = str(extracted.get("content") or "").strip()
@@ -53,10 +54,12 @@ def ingest_uploaded_file(request: RagRequest, settings: RagSettings, options: Bu
         raise ValueError("knowledge filename must stay inside the user knowledge directory.")
     if target.exists() and not request.overwrite:
         raise ValueError(f"knowledge file already exists: {filename}")
-    target.write_text(
+    write_text_atomic(
+        target,
         f"# {Path(filename).stem}\n\n> Imported from `{source.name}` using fileReader.\n\n{content.rstrip()}\n",
-        encoding="utf-8",
     )
+    # A document staged through the Data page has served its purpose; an attachment of a conversation stays with it.
+    layout.discard_loose_upload(source)
     status = index_status(settings, options or saved_build_options(split_mode, request.chunk_model))
     return {
         "status": "saved",

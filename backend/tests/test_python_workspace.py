@@ -1,4 +1,4 @@
-from tools import python as python_tool
+from tools.code import python as python_tool
 from tools.executor import format_python_result
 from tools.settings import PythonSettings
 

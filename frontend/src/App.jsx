@@ -53,6 +53,7 @@ import "./styles.css";
 import { currentOperation, toolPreviewText } from "./operationPreview.js";
 import { MenuItem, Pill, PopPill, Resizer, Segmented, StepSlider, splitColumns, usePane } from "./ui.jsx";
 import RagPanel, { formatRagRefreshStatus } from "./RagPanel.jsx";
+import MemoryPanel from "./MemoryPanel.jsx";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "";
 // Events fetched per page; long conversations load newest-first and fetch older pages on scroll-up.
@@ -62,12 +63,20 @@ function createRunId() {
   return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+// Same shape as the backend's ids (20261101-083000-1a2b3c4d), so a conversation can own files before its first message.
+function newConversationId() {
+  const now = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+  const bytes = globalThis.crypto?.getRandomValues?.(new Uint8Array(4)) || [0, 0, 0, 0].map(() => Math.floor(Math.random() * 256));
+  return `${now}-${Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
 const emptyOptions = {
   model: "",
   system_prompt: "",
   web_search_mode: "auto",
   web_search_provider: "duckduckgo",
   web_search_auto_switch: true,
+  memory_auto: true,
   rag_mode: "auto",
   rag_include_knowledge: true,
   rag_include_memory: true,
@@ -330,6 +339,7 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
   liveHandlerRef.current = handleLiveEvent;
 
   const displayPlan = livePlan || state?.plan || null;
+  const todos = latestTodos(events, state);
 
   useEffect(() => {
     busyRef.current = busy;
@@ -611,6 +621,9 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
         setSubagents(Object.fromEntries((liveEvent.agents || []).map((agent) => [agent.id, agent])));
         setAgentTasks(liveEvent.tasks || []);
         return;
+      case "memory_changed":
+        setEvents((items) => [...items, liveEvent]);
+        return;
       case "tasklist_update":
         setAgentTasks(liveEvent.tasks || []);
         return;
@@ -798,7 +811,14 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
     event.target.value = "";
     if (!files.length) return;
     setHistoryStatus(files.length > 1 ? `上传中: ${files.length} 个文件` : "上传中");
-    const results = await Promise.allSettled(files.map(uploadOneFile));
+    // Files belong to the conversation they are attached in: a new chat gets its id now so the files go in its folder.
+    let ownerId = conversationIdRef.current;
+    if (!ownerId) {
+      ownerId = newConversationId();
+      conversationIdRef.current = ownerId;
+      setConversationId(ownerId);
+    }
+    const results = await Promise.allSettled(files.map((file) => uploadOneFile(file, ownerId)));
     const uploaded = results.filter((result) => result.status === "fulfilled").map((result) => result.value);
     const failed = results.filter((result) => result.status === "rejected");
     if (uploaded.length) {
@@ -941,8 +961,8 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
     setHistoryStatus(`${text("计划副本已保存：", "Plan copy saved: ")}${result.path}`);
   }
 
-  async function uploadOneFile(file) {
-    const response = await fetch(`${API_BASE}/api/uploads?filename=${encodeURIComponent(file.name)}`, {
+  async function uploadOneFile(file, ownerId) {
+    const response = await fetch(`${API_BASE}/api/uploads?filename=${encodeURIComponent(file.name)}&conversation_id=${encodeURIComponent(ownerId || "")}`, {
       method: "POST",
       headers: file.type ? { "Content-Type": file.type } : undefined,
       body: await file.arrayBuffer(),
@@ -952,6 +972,7 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
     }
     const data = await response.json();
     return {
+      id: data.id,
       path: data.path,
       url: data.url || data.absolute_url || "",
       absolute_url: data.absolute_url || "",
@@ -1126,6 +1147,7 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
           onRespond={respondToApproval}
           text={text}
         />
+        <TodoChecklist todos={todos} busy={busy} text={text} />
         <form className="composer" onSubmit={sendMessage}>
           {queuedMessages.length > 0 && <div className="queuedMessages">{queuedMessages.map((item, index) => <div key={item.id}><span>{index + 1}. {item.displayMessage}</span><button type="button" onClick={() => setQueuedMessages((items) => items.filter((entry) => entry.id !== item.id))}><X size={14} /></button></div>)}</div>}
           {mentionOpen && filteredMentions.length > 0 && (
@@ -1419,6 +1441,7 @@ function MoreSettings({ options, update, text, clearState }) {
         <label className="checkLine"><input type="checkbox" checked={options.rag_include_memory} onChange={(event) => update("rag_include_memory", event.target.checked)} /><span>{text("记忆", "Memory")}</span></label>
         <label className="checkLine"><input type="checkbox" checked={options.rag_include_skills} onChange={(event) => update("rag_include_skills", event.target.checked)} /><span>{text("技能", "Skills")}</span></label>
         <label className="checkLine"><input type="checkbox" checked={options.rag_include_knowledge} onChange={(event) => update("rag_include_knowledge", event.target.checked)} /><span>{text("知识", "Knowledge")}</span></label>
+        <label className="checkLine" title={text("每轮结束后让模型判断是否有值得记住的内容", "After each turn a model decides whether something is worth remembering")}><input type="checkbox" checked={options.memory_auto !== false} onChange={(event) => update("memory_auto", event.target.checked)} /><span>{text("自动记忆", "Auto memory")}</span></label>
         <label className="checkLine"><input type="checkbox" checked={Boolean(options.developer_mode)} onChange={(event) => update("developer_mode", event.target.checked)} /><span>{text("开发者模式", "Developer mode")}</span></label>
       </div>
       <label className="field">
@@ -1536,6 +1559,45 @@ function StreamEvents({ events, indexOffset = 0, busy = false, canAct = false, o
       text={text}
     />
   ));
+}
+
+// The agent's checklist: the last `todos_updated` event of the conversation (the saved state covers a reload).
+function latestTodos(events, state) {
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    if (events[index].type === "todos_updated") {
+      const todos = events[index].todos || [];
+      // A finished checklist is shown until the user's next message; unfinished ones stay until the agent closes them.
+      const finished = todos.length > 0 && todos.every((item) => item.status === "done");
+      const laterUser = events.slice(index + 1).some((event) => event.type === "user");
+      return finished && laterUser ? [] : todos;
+    }
+  }
+  const saved = state?.todos || [];
+  return saved.every((item) => item.status === "done") ? [] : saved;
+}
+
+function TodoChecklist({ todos, busy, text }) {
+  if (!todos.length) return null;
+  const done = todos.filter((item) => item.status === "done").length;
+  const marks = { done: "✓", running: "…", pending: "○" };
+  const labels = { done: text("完成", "done"), running: text("进行中", "running"), pending: text("待办", "pending") };
+  return (
+    <details className="todoPanel" open={busy || done < todos.length}>
+      <summary>
+        <strong>{text("任务清单", "Checklist")}</strong>
+        <span>{done}/{todos.length}</span>
+      </summary>
+      <ol className="taskList" aria-label={text("任务清单", "Checklist")}>
+        {todos.map((item) => (
+          <li className={`taskItem task-${item.status}`} key={item.id}>
+            <span className="taskMark" aria-hidden="true">{marks[item.status] || "○"}</span>
+            <span className="taskTitle">{item.title}</span>
+            <small>{labels[item.status]}</small>
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
 }
 
 function PlanReviewCard({ plan, busy, onApprove, onReject, onRevise, onSave, onDelete, text }) {
@@ -1875,6 +1937,7 @@ function StreamTurn({ events, running = false, canAct = false, onPreviewImage, o
   return (
     <div className="streamTurn">
       {userEvents.map((event, index) => <StreamEvent key={`${event.type}-${index}`} event={event} onPreviewImage={onPreviewImage} onBranch={canAct ? onBranch : undefined} onEdit={canAct ? onEdit : undefined} />)}
+      <MemoryNotice events={operationEvents} text={text} />
       {(operationEvents.length > 0 || active) && (
         <section className="operationGroup">
           <details className="operationDetails" open={expanded} onToggle={(event) => setExpanded(event.currentTarget.open)}>
@@ -1900,6 +1963,23 @@ function StreamTurn({ events, running = false, canAct = false, onPreviewImage, o
         </section>
       )}
       {finalEvent && String(finalEvent.text || "").trim() && <StreamEvent event={finalEvent} onPreviewImage={onPreviewImage} onBranch={canAct ? onBranch : undefined} />}
+    </div>
+  );
+}
+
+// Shown above the Activity bar, like ChatGPT: the user is told when the agent read or changed its memory.
+function MemoryNotice({ events, text }) {
+  const notices = events.filter((event) => event.type === "memory_changed" || event.type === "memory_used");
+  if (notices.length === 0) return null;
+  return (
+    <div className="memoryNotice" role="status">
+      {notices.map((event, index) => (
+        <p className={event.type === "memory_changed" ? "isChanged" : ""} key={`${event.type}-${index}`}>
+          <Brain size={13} aria-hidden="true" />
+          <span>{event.type === "memory_changed" ? text("记忆已更新", "Memory updated") : text("已使用记忆", "Memory used")}</span>
+          <small>{event.text}</small>
+        </p>
+      ))}
     </div>
   );
 }
@@ -2326,6 +2406,7 @@ function DataView({ text, models }) {
             <button key={value} className={kind === value ? "active" : ""} onClick={() => setKind(value)} type="button">{tabLabel}</button>
           ))}
         </div>
+        {kind === "memory" && <MemoryPanel text={text} request={fetchJson} />}
         {!isPrompts && <RagPanel text={text} models={models} request={fetchJson} onUpload={() => knowledgeUploadRef.current?.click()} uploading={ingesting} />}
         <input ref={knowledgeUploadRef} className="hiddenInput" type="file" onChange={ingestKnowledgeFile} />
         <div className="fileList">
@@ -3117,7 +3198,7 @@ function AutomationView({ options, setOptions, text }) {
           <div className="automationMeta fullWidth">
             <div><strong>{text("时间类型", "Schedule Type")}</strong><span>{safeScheduleValue(form.scheduleText, "kind") || "once"}</span></div>
             <div><strong>{text("下次执行", "Next Run")}</strong><span>{safeScheduleValue(form.scheduleText, "nextRunAt") || text("未设置", "Not set")}</span></div>
-            <div><strong>{text("操作记录", "Run Log")}</strong><code>backend/runtime/automation_runs/runs-YYYYMMDD.jsonl</code></div>
+            <div><strong>{text("操作记录", "Run Log")}</strong><span>{text("保存在数据库（最近 500 次）", "Kept in the database (latest 500 runs)")}</span></div>
             <div><strong>{text("自动化对话", "Automation Chat")}</strong><span>{selectedItem?.conversation_id || text("首次执行后创建", "Created on first run")}</span></div>
           </div>
           <label className="fullWidth"><span>{text("提示词", "Prompt")}</span><textarea value={form.prompt} onChange={(event) => setForm({ ...form, prompt: event.target.value })} placeholder={text("到时间后要提醒或交给模型执行的内容", "Prompt to remind or hand to the model when due")} /></label>
@@ -3402,7 +3483,7 @@ function modelValue(item) {
 }
 
 function stringifyEventText(event, fallback) {
-  if (["tool_call", "assistant_progress", "question_required", "approval_required", "ai_review", "plan_updated", "plan_ready", "plan_decision", "approval_request", "citation_check", "parameters_changed", "error", "stopped", "user", "assistant"].includes(event.type)) {
+  if (["tool_call", "assistant_progress", "question_required", "approval_required", "ai_review", "plan_updated", "plan_ready", "plan_decision", "approval_request", "citation_check", "parameters_changed", "todos_updated", "memory_changed", "memory_used", "error", "stopped", "user", "assistant"].includes(event.type)) {
     return fallback;
   }
   return JSON.stringify(event, null, 2);
@@ -3439,6 +3520,9 @@ function eventLabel(type) {
     fileReader: "READER",
     settings_changed: "SETTINGS",
     parameters_changed: "PARAMETERS",
+    todos_updated: "CHECKLIST",
+    memory_changed: "MEMORY",
+    memory_used: "MEMORY",
     parameterSave: "PARAMETERS",
     plan_updated: "PLAN DRAFT",
     plan_ready: "PLAN READY",
@@ -3458,6 +3542,9 @@ function extractImages(text) {
     /(backend\\runtime\\python_runs\\[^\s)]+\.(?:png|jpg|jpeg|gif|webp|svg))/gi,
     /(backend\/runtime\/mcp_artifacts\/[^\s)]+\.(?:png|jpg|jpeg|gif|webp|svg))/gi,
     /(backend\\runtime\\mcp_artifacts\\[^\s)]+\.(?:png|jpg|jpeg|gif|webp|svg))/gi,
+    /([A-Za-z]:[\\/][^\n\r"'<>|]+\bconversations[\\/][^\\/\n\r"'<>|]+[\\/](?:runs|mcp|uploads)[\\/][^\n\r"'<>|]+\.(?:png|jpg|jpeg|gif|webp|svg))/gi,
+    /(backend\/runtime\/conversations\/[^\s)/]+\/(?:runs|mcp|uploads)\/[^\s)]+\.(?:png|jpg|jpeg|gif|webp|svg))/gi,
+    /(backend\\runtime\\conversations\\[^\s)\\]+\\(?:runs|mcp|uploads)\\[^\s)]+\.(?:png|jpg|jpeg|gif|webp|svg))/gi,
     /(backend\/runtime\/uploads\/[^\s)]+\.(?:png|jpg|jpeg|gif|webp|svg))/gi,
     /(backend\\runtime\\uploads\\[^\s)]+\.(?:png|jpg|jpeg|gif|webp|svg))/gi,
     /(\/api\/uploads\/[^\s)]+\.(?:png|jpg|jpeg|gif|webp|svg)(?:\?[^\s<>"')]+)?)/gi,

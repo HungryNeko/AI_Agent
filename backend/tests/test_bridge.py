@@ -5,10 +5,11 @@ from dataclasses import replace
 import pytest
 
 from agent import llm, subagents
-from tools import createTool, executor
-from tools import python as python_tool
-from tools.bridge import ToolBridge
-from tools.createTool import CreateToolRequest
+from tools import executor
+from tools.code import custom as createTool
+from tools.code import python as python_tool
+from tools.code.bridge import ToolBridge
+from tools.code.custom import CreateToolRequest
 from tools.request import ToolRequest
 from tools.settings import make_tool_settings
 

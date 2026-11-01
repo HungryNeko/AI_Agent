@@ -1,7 +1,7 @@
 import pytest
 from pathlib import Path
 
-from tools import python
+from tools.code import python as python
 from tools.settings import PythonSettings
 
 

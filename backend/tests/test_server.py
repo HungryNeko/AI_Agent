@@ -151,7 +151,6 @@ def test_instruction_endpoint_reads_and_writes(monkeypatch, tmp_path):
 
 
 def test_conversation_endpoints_use_json_store(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.session_store, "CONVERSATION_ROOT", tmp_path)
     conversation_id = server.session_store.create_conversation_id()
     server.session_store.save_turn(
         conversation_id,
@@ -170,7 +169,6 @@ def test_conversation_endpoints_use_json_store(tmp_path, monkeypatch):
 
 
 def test_conversation_can_be_renamed_and_deleted(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.session_store, "CONVERSATION_ROOT", tmp_path)
     conversation_id = server.session_store.create_conversation_id()
     server.session_store.save_turn(conversation_id, user_text="hello", turn_events=[], state={})
     conversation_path = tmp_path / f"{conversation_id}.json"
@@ -187,7 +185,6 @@ def test_conversation_can_be_renamed_and_deleted(tmp_path, monkeypatch):
 
 
 def test_conversation_can_branch_from_an_event(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.session_store, "CONVERSATION_ROOT", tmp_path / "conversations")
     conversation_id = "source-chat"
     server.session_store.write_conversation(
         {
@@ -212,7 +209,6 @@ def test_conversation_can_branch_from_an_event(tmp_path, monkeypatch):
 
 
 def test_conversation_plan_requires_explicit_approval_and_export(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.session_store, "CONVERSATION_ROOT", tmp_path / "conversations")
     monkeypatch.setattr(server.plan_tool, "PLAN_ROOT", tmp_path / "plans")
     conversation_id = "plan-chat"
     server.session_store.write_conversation(
@@ -386,7 +382,6 @@ def test_delete_user_data_file_refreshes_rag(tmp_path, monkeypatch):
 
 
 def test_upload_endpoint_stores_runtime_file(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "PROJECT_ROOT", tmp_path)
     client = TestClient(server.app)
 
     response = client.post("/api/uploads", params={"filename": "note.txt"}, content=b"hello")
@@ -399,12 +394,46 @@ def test_upload_endpoint_stores_runtime_file(tmp_path, monkeypatch):
     assert data["url"].startswith(f"/api/uploads/{data['id']}/")
     assert data["absolute_url"].endswith(data["url"])
     assert data["size"] == 5
-    assert (tmp_path / path).read_bytes() == b"hello"
+    assert (server.layout.PROJECT_ROOT / path).read_bytes() == b"hello"
 
     download = client.get(data["url"])
 
     assert download.status_code == 200
     assert download.content == b"hello"
+    assert client.get(f"/api/uploads/{data['id']}/other.txt").status_code == 404
+    assert client.get("/api/uploads/not-an-id/note.txt").status_code == 400
+
+
+def test_an_upload_belongs_to_its_conversation_and_goes_with_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(server, "PROJECT_ROOT", server.layout.PROJECT_ROOT)
+    client = TestClient(server.app)
+    server.session_store.save_turn("chat-files", user_text="hi", turn_events=[], state={})
+    memory = tmp_path / "memory.md"
+    memory.write_text("long-term", encoding="utf-8")
+
+    response = client.post("/api/uploads", params={"filename": "report.txt", "conversation_id": "chat-files"}, content=b"data")
+    loose = client.post("/api/uploads", params={"filename": "loose.txt"}, content=b"loose")
+
+    data = response.json()
+    assert data["path"].startswith("backend/runtime/conversations/chat-files/uploads/")
+    assert client.get(data["url"]).content == b"data"
+    assert client.get("/api/artifact", params={"path": data["path"]}).content == b"data"
+    assert loose.json()["path"].startswith("backend/runtime/uploads/")
+
+    assert client.delete("/api/conversations/chat-files").status_code == 200
+
+    assert client.get(data["url"]).status_code == 404
+    assert not (server.layout.PROJECT_ROOT / data["path"]).exists()
+    assert client.get(loose.json()["url"]).content == b"loose"  # an upload of no conversation stays
+    assert memory.read_text(encoding="utf-8") == "long-term"
+
+
+def test_upload_rejects_an_unsafe_conversation_id():
+    client = TestClient(server.app)
+
+    response = client.post("/api/uploads", params={"filename": "a.txt", "conversation_id": "../x"}, content=b"x")
+
+    assert response.status_code == 400
 
 
 def test_upload_absolute_url_uses_forwarded_headers(tmp_path, monkeypatch):
@@ -428,7 +457,6 @@ def test_upload_absolute_url_uses_forwarded_headers(tmp_path, monkeypatch):
 
 
 def test_chat_stream_accepts_attachment_without_message(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.session_store, "CONVERSATION_ROOT", tmp_path / "conversations")
 
     def fake_stream_turn(state, message):
         assert message == ""
@@ -461,7 +489,6 @@ def test_chat_stream_accepts_attachment_without_message(tmp_path, monkeypatch):
 
 
 def test_chat_stream_marks_backend_failure_as_terminal(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.session_store, "CONVERSATION_ROOT", tmp_path / "conversations")
 
     def failing_stream_turn(state, message):
         raise ValueError("Missing API key")
@@ -484,7 +511,6 @@ def test_chat_stream_marks_backend_failure_as_terminal(tmp_path, monkeypatch):
 
 
 def test_chat_stream_saves_display_message_for_question_response(tmp_path, monkeypatch):
-    monkeypatch.setattr(server.session_store, "CONVERSATION_ROOT", tmp_path / "conversations")
     saved = {}
 
     def fake_stream_turn(state, message):
@@ -514,7 +540,6 @@ def test_chat_stream_saves_display_message_for_question_response(tmp_path, monke
 def test_chat_stream_preserves_first_turn_tool_announcement(tmp_path, monkeypatch):
     from agent import graph
 
-    monkeypatch.setattr(server.session_store, "CONVERSATION_ROOT", tmp_path / "conversations")
     prompts = []
 
     def fake_stream_turn(state, message):
@@ -536,8 +561,7 @@ def test_chat_stream_preserves_first_turn_tool_announcement(tmp_path, monkeypatc
     assert "available:" not in prompts[1]
 
 
-def test_automation_endpoints_manage_runtime_json(tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "PROJECT_ROOT", tmp_path)
+def test_automation_endpoints_manage_saved_automations():
     client = TestClient(server.app)
 
     created = client.post(
@@ -554,10 +578,8 @@ def test_automation_endpoints_manage_runtime_json(tmp_path, monkeypatch):
     assert created.status_code == 200
     item = created.json()["item"]
     assert item["title"] == "Check report"
-    assert item["path"].startswith("backend/runtime/automations/")
     assert item["schedule_kind"] == "once"
     assert item["next_run_at"] == "2026-09-03T20:00:00-07:00"
-    assert item["run_log"] == "backend/runtime/automation_runs/runs-YYYYMMDD.jsonl"
 
     listed = client.get("/api/automations").json()["items"]
     assert listed[0]["id"] == item["id"]

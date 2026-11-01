@@ -1,7 +1,7 @@
 import pytest
 
-from tools.automation import AutomationRequest
-from tools.automation import execute as execute_automation
+from tools.app.automation import AutomationRequest
+from tools.app.automation import execute as execute_automation
 from tools.executor import (
     execute_tool,
     format_curl_result,
@@ -24,7 +24,7 @@ def test_model_view_is_small():
         mcp_mode="off",
     )
 
-    assert settings.model_view() == {"available": ["webSearch", "rag", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]}
+    assert settings.model_view() == {"available": ["webSearch", "rag", "todo", "memory", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]}
 
 
 def test_model_view_includes_curl_only_when_enabled():
@@ -37,7 +37,7 @@ def test_model_view_includes_curl_only_when_enabled():
         mcp_mode="off",
     )
 
-    assert settings.model_view() == {"available": ["webSearch", "rag", "curl", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]}
+    assert settings.model_view() == {"available": ["webSearch", "rag", "curl", "todo", "memory", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]}
 
 
 def test_build_openai_tools_from_enabled_settings():
@@ -52,7 +52,7 @@ def test_build_openai_tools_from_enabled_settings():
 
     tool_names = [tool["function"]["name"] for tool in build_openai_tools(settings)]
 
-    assert tool_names == ["webSearch", "rag", "model", "parameterSave", "createTool", "question", "approval", "agent"]
+    assert tool_names == ["webSearch", "rag", "model", "parameterSave", "todo", "memory", "createTool", "question", "approval", "agent"]
 
 
 def test_build_openai_tools_includes_curl_when_enabled():
@@ -67,7 +67,7 @@ def test_build_openai_tools_includes_curl_when_enabled():
 
     tool_names = [tool["function"]["name"] for tool in build_openai_tools(settings)]
 
-    assert tool_names == ["curl", "model", "parameterSave", "createTool", "question", "approval", "agent"]
+    assert tool_names == ["curl", "model", "parameterSave", "todo", "memory", "createTool", "question", "approval", "agent"]
 
 
 def test_build_openai_tools_includes_history_when_enabled():
@@ -83,7 +83,7 @@ def test_build_openai_tools_includes_history_when_enabled():
 
     tool_names = [tool["function"]["name"] for tool in build_openai_tools(settings)]
 
-    assert tool_names == ["history", "model", "parameterSave", "createTool", "question", "approval", "agent"]
+    assert tool_names == ["history", "model", "parameterSave", "todo", "memory", "createTool", "question", "approval", "agent"]
 
 
 def test_settings_tool_is_available_with_automation_mode():
@@ -100,7 +100,7 @@ def test_settings_tool_is_available_with_automation_mode():
 
     tool_names = [tool["function"]["name"] for tool in build_openai_tools(settings)]
 
-    assert tool_names == ["automation", "settings", "model", "parameterSave", "createTool", "question", "approval", "agent"]
+    assert tool_names == ["automation", "settings", "model", "parameterSave", "todo", "memory", "createTool", "question", "approval", "agent"]
 
 
 def test_question_tool_is_always_available_and_parses_choices():
@@ -135,7 +135,7 @@ def test_question_tool_is_always_available_and_parses_choices():
         settings,
     )
 
-    assert [tool["function"]["name"] for tool in tools] == ["model", "parameterSave", "createTool", "question", "approval", "agent"]
+    assert [tool["function"]["name"] for tool in tools] == ["model", "parameterSave", "todo", "memory", "createTool", "question", "approval", "agent"]
     assert request.question_request is not None
     assert request.question_request.options == ("Development", "Production")
     assert request.question_request.multiple is False
@@ -181,7 +181,7 @@ def test_question_tool_is_hidden_and_rejected_when_mode_is_off():
         question_mode="off",
     )
 
-    assert [tool["function"]["name"] for tool in build_openai_tools(settings)] == ["model", "parameterSave", "createTool", "approval", "agent"]
+    assert [tool["function"]["name"] for tool in build_openai_tools(settings)] == ["model", "parameterSave", "todo", "memory", "createTool", "approval", "agent"]
     with pytest.raises(ValueError, match="disabled"):
         parse_openai_tool_calls(
             {
@@ -293,7 +293,6 @@ def test_automation_llm_action_saves_scheduled_task(tmp_path):
         mcp_mode="off",
         history_mode="off",
         automation_mode="auto",
-        automation_root=str(tmp_path),
     )
 
     result = execute_automation(
@@ -306,10 +305,10 @@ def test_automation_llm_action_saves_scheduled_task(tmp_path):
         settings,
     )
 
-    saved = list(tmp_path.glob("*.json"))
-    assert result["action"] == "llm"
-    assert saved
-    assert '"action": "llm"' in saved[0].read_text(encoding="utf-8")
+    from agent.db import automations
+
+    assert result["action"] == "llm" and result["mode"] == "created"
+    assert automations.get(result["id"])["action"] == "llm"
 
 
 
@@ -584,7 +583,7 @@ def test_model_view_includes_python_only_when_enabled():
         mcp_mode="off",
     )
 
-    assert settings.model_view() == {"available": ["python", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]}
+    assert settings.model_view() == {"available": ["python", "shell", "todo", "memory", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]}
 
 
 def test_build_openai_tools_includes_python_when_enabled():
@@ -723,7 +722,7 @@ def test_model_view_includes_file_editor_only_when_enabled():
         mcp_mode="off",
     )
 
-    assert settings.model_view() == {"available": ["fileEditor", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]}
+    assert settings.model_view() == {"available": ["fileEditor", "todo", "memory", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]}
 
 
 def test_build_openai_tools_includes_file_editor_when_enabled():
@@ -814,7 +813,7 @@ def test_model_view_includes_mcp_only_when_enabled():
         mcp_mode="auto",
     )
 
-    assert settings.model_view() == {"available": ["mcp", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]}
+    assert settings.model_view() == {"available": ["mcp", "todo", "memory", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]}
 
 
 def test_build_openai_tools_includes_mcp_when_enabled():
@@ -984,3 +983,26 @@ def test_approval_tool_is_agent_only_and_must_be_called_alone():
         )
     with pytest.raises(ValueError, match="action"):
         parse_openai_tool_calls({"tool_calls": [call("approval", "{}")]}, off)
+
+
+def test_shell_runs_a_command_and_refuses_what_would_wipe_the_system():
+    import json
+
+    import pytest
+
+    from tools.executor import execute_tool
+    from tools.request import parse_one_tool_call, parse_openai_tool_calls
+
+    settings = make_tool_settings(python_mode="auto", web_search_mode="off", rag_mode="off")
+
+    def call(command, **extra):
+        raw = {"id": "s1", "type": "function", "function": {"name": "shell", "arguments": json.dumps({"command": command, **extra})}}
+        return execute_tool(parse_openai_tool_calls({"tool_calls": [raw]}, settings)[0], settings)
+
+    result = call("echo hello-from-shell")
+    assert result.startswith("shellResult:") and "exitCode: 0" in result and "hello-from-shell" in result
+    assert "exitCode: 3" in call("exit 3")
+    assert "blocked" in call("rm -rf /")
+    assert "timed out" in call("sleep 5", timeoutSeconds=1) or "timed out" in call("ping -n 6 127.0.0.1", timeoutSeconds=1)
+    with pytest.raises(ValueError):  # shell needs python mode on, like python itself
+        parse_one_tool_call({"id": "x", "function": {"name": "shell", "arguments": json.dumps({"command": "echo"})}}, make_tool_settings(python_mode="off"))

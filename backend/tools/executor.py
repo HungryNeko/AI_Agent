@@ -6,29 +6,31 @@ import json
 import re
 from typing import Any
 
+from contextlib import contextmanager
+
+from agent import layout
 from agent.debug_log import log_event, log_exception
-from tools import (
-    WebSearch,
-    appSettings,
-    approval,
-    automation,
-    createTool,
-    curl,
-    fileEditor,
-    fileReader,
-    history,
-    mcp,
-    models,
-    nativeWeb,
-    parameterSave,
-    plan,
-    question,
-    rag,
-    subagent,
-)
-from tools import python as python_tool
+from tools import mcp, rag, subagent
+from tools.web import search as WebSearch
+from tools.app import settings_tool as appSettings
+from tools.chat import approval as approval
+from tools.app import automation as automation
+from tools.code import custom as createTool
+from tools.web import curl as curl
+from tools.files import editor as fileEditor
+from tools.files import reader as fileReader
+from tools.app import history as history
+from tools.app import models as models
+from tools.web import native as nativeWeb
+from tools.code import parameters as parameterSave
+from tools.chat import plan as plan
+from tools.chat import question as question
+from tools.code import python as python_tool
 from tools import security
-from tools.bridge import ToolBridge
+from tools.chat import todo
+from tools.code import shell
+from tools.memory import request as memory_request
+from tools.code.bridge import ToolBridge
 from tools.request import ToolRequest, parse_one_tool_call
 from tools.settings import ToolSettings
 
@@ -39,6 +41,15 @@ IMAGE_URL_RE = re.compile(
 )
 
 
+@contextmanager
+def tool_scope(settings: ToolSettings):
+    """What a running tool belongs to: the parameters of this agent, and the conversation folder that receives its files."""
+
+    owner = settings.owner_conversation_id or settings.conversation_id
+    with parameterSave.conversation_scope(settings.conversation_id, owner), layout.owner_scope(owner):
+        yield
+
+
 def execute_tool(request: ToolRequest, settings: ToolSettings) -> str:
     """Run one tool call and return content for a `role=tool` message."""
 
@@ -47,7 +58,7 @@ def execute_tool(request: ToolRequest, settings: ToolSettings) -> str:
     if blocked:
         return blocked
     try:
-        with parameterSave.conversation_scope(settings.conversation_id):
+        with tool_scope(settings):
             result_text = execute_tool_uncaught(request, settings)
     except NotImplementedError as exc:
         result_text = f'toolError: "{exc}"'
@@ -100,6 +111,10 @@ def execute_tool_uncaught(request: ToolRequest, settings: ToolSettings) -> str:
     if request.name == "curl":
         result = curl.get(request.url, settings.curl)
         return format_curl_result(result)
+    if request.name == "shell":
+        if request.shell_request is None:
+            return 'toolError: "shell request is missing shell_request."'
+        return shell.format_result(shell.run(request.shell_request, settings.python, workspace_key=settings.conversation_id))
     if request.name == "python":
         result = python_tool.run(
             request.code, settings.python, workspace_key=settings.conversation_id, bridge=ToolBridge(settings)
@@ -137,6 +152,16 @@ def execute_tool_uncaught(request: ToolRequest, settings: ToolSettings) -> str:
         if request.model_request is None:
             return 'toolError: "model request is missing model_request."'
         return models.execute(request.model_request)
+    if request.name == "memory":
+        if request.memory_request is None:
+            return 'toolError: "memory request is missing memory_request."'
+        return memory_request.execute(
+            request.memory_request, writable=settings.memory_writable, conversation_id=settings.owner_conversation_id or settings.conversation_id
+        )
+    if request.name == "todo":
+        if request.todo_request is None:
+            return 'toolError: "todo request is missing todo_request."'
+        return todo.execute(request.todo_request)
     if request.name == "plan":
         if request.plan_request is None:
             return 'toolError: "plan request is missing plan_request."'

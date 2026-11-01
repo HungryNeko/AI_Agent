@@ -25,6 +25,9 @@ QuestionMode = Literal["off", "light", "heavy"]
 ConversationMode = Literal["ask", "plan", "agent"]
 WebSearchProvider = Literal["duckduckgo", "searxng", "tavily"]
 
+# Where python runs are written when nothing else is configured: the folder of the conversation they belong to.
+DEFAULT_ARTIFACT_ROOT = "backend/runtime/python_runs"
+
 
 @dataclass(frozen=True)
 class WebSearchSettings:
@@ -103,7 +106,7 @@ class PythonSettings:
     mode: PythonMode = "auto"
     timeout_seconds: float = 10.0
     max_output_chars: int = 8_000
-    artifact_root: str = "backend/runtime/python_runs"
+    artifact_root: str = DEFAULT_ARTIFACT_ROOT
     max_artifacts: int = 20
     max_artifact_bytes: int = 5_000_000
 
@@ -163,7 +166,6 @@ class HistorySettings:
 @dataclass(frozen=True)
 class AutomationSettings:
     mode: AutomationMode = "off"
-    root: str = "backend/runtime/automations"
 
     @property
     def can_model_call(self) -> bool:
@@ -193,6 +195,9 @@ class ToolSettings:
     question: QuestionSettings = QuestionSettings()
     conversation_mode: ConversationMode = "agent"
     conversation_id: str = ""
+    # The conversation whose folder holds this agent's files; differs from conversation_id for sub-agents.
+    owner_conversation_id: str = ""
+    memory_writable: bool = True  # False in wake-ups and automations: nobody asked for the memory to change
     # Sub-agent plumbing: tools a sub-agent must not have, the run it belongs to (for stop), and the model to inherit.
     blocked_tools: tuple[str, ...] = ()
     run_id: str = ""
@@ -211,7 +216,7 @@ class ToolSettings:
             return False
         if tool in {"nativeWebSearch", "webFetch"}:
             return ("search" if tool == "nativeWebSearch" else "fetch") in self.native_tools
-        if tool in {"approval", "agent"}:
+        if tool in {"approval", "agent", "todo", "memory"}:
             return self.conversation_mode == "agent"
         if tool in {"model", "question", "parameterSave"}:
             return tool != "question" or self.question.can_model_call
@@ -238,6 +243,8 @@ class ToolSettings:
             available.append("curl")
         if self.python.can_model_call and self.allows("python"):
             available.append("python")
+        if self.python.can_model_call and self.allows("shell"):
+            available.append("shell")
         if self.file_reader.can_model_call and self.allows("fileReader"):
             available.append("fileReader")
         if self.file_editor.can_model_call and self.allows("fileEditor"):
@@ -251,6 +258,10 @@ class ToolSettings:
             available.append("settings")
         if self.allows("plan"):
             available.append("plan")
+        if self.allows("todo"):
+            available.append("todo")
+        if self.allows("memory"):
+            available.append("memory")
         if self.allows("createTool"):
             available.append("createTool")
             available.append("custom__*")
@@ -319,7 +330,7 @@ def make_tool_settings(
     curl_max_bytes: int = 20_000,
     python_timeout_seconds: float = 10.0,
     python_max_output_chars: int = 8_000,
-    python_artifact_root: str = "backend/runtime/python_runs",
+    python_artifact_root: str = DEFAULT_ARTIFACT_ROOT,
     python_max_artifacts: int = 20,
     python_max_artifact_bytes: int = 5_000_000,
     file_reader_root: str = "",
@@ -333,7 +344,6 @@ def make_tool_settings(
     mcp_config_path: str = "data/mcp/servers.json",
     mcp_timeout_seconds: float = 20.0,
     mcp_max_output_chars: int = 20_000,
-    automation_root: str = "backend/runtime/automations",
 ) -> ToolSettings:
     if web_search is not None:
         web_search_mode = "auto" if web_search else "off"
@@ -425,7 +435,6 @@ def make_tool_settings(
         history=HistorySettings(mode=normalize_history_mode(history_mode)),
         automation=AutomationSettings(
             mode=normalize_automation_mode(automation_mode),
-            root=automation_root,
         ),
         question=QuestionSettings(mode=normalize_question_mode(question_mode)),
         conversation_mode=normalize_conversation_mode(conversation_mode),

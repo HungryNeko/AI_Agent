@@ -20,9 +20,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from agent import session_store
+from agent.atomic import write_bytes_atomic, write_text_atomic
+from agent import layout, session_store
 from agent.app_settings import load_app_settings, patch_app_settings, save_app_settings
 from agent.automation_runner import list_run_records, start_runner, stop_runner
+from agent.db import automations as automation_store
+from agent.migrate.startup import run_at_startup as run_migration_at_startup
+from agent.memory_routes import router as memory_router
+from tools.memory import extract as memory_extract
 from agent import app_settings, edit_approval, netguard, subagents, titles, wakeups
 from agent.runs import clear_cancelled_run, is_cancelled_run, is_paused_run, mark_cancelled_run, set_run_paused
 from agent.config import (
@@ -38,13 +43,13 @@ from agent.debug_log import log_event, log_exception
 from agent.graph import ChatState, stream_turn
 from agent.instructions import load_instruction, save_instruction
 from tools import mcp as mcp_tool
-from tools import models as model_tool
-from tools import createTool as custom_tool
-from tools import plan as plan_tool
-from tools import python as python_tool
+from tools.app import models as model_tool
+from tools.code import custom as custom_tool
+from tools.chat import plan as plan_tool
+from tools.code import python as python_tool
 from tools import security
 from tools import rag
-from tools import parameterSave
+from tools.code import parameters as parameterSave
 from tools.mcp import McpRequest
 from tools.rag import RagRequest
 from tools.settings import McpSettings, make_tool_settings
@@ -71,12 +76,12 @@ TEXT_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml"}
 ARTIFACT_ROOTS = [
     PROJECT_ROOT / "backend" / "runtime" / "python_runs",
     PROJECT_ROOT / "backend" / "runtime" / "mcp_artifacts",
-    PROJECT_ROOT / "backend" / "runtime" / "uploads",
 ]
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     status = security.startup(PROJECT_ROOT)
     log_event("security.startup", **status)
+    run_migration_at_startup()  # data in the old layout is moved before anything reads it
     start_runner()
     try:
         yield
@@ -86,6 +91,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="AI Agent Backend", version="0.1.0", lifespan=lifespan)
+app.include_router(memory_router)
 
 
 @app.middleware("http")
@@ -138,6 +144,7 @@ class ChatOptions(BaseModel):
     web_search_mode: Literal["off", "tool", "native", "both", "auto"] = "auto"
     web_search_provider: Literal["duckduckgo", "searxng", "tavily"] = "duckduckgo"
     web_search_auto_switch: bool = False
+    memory_auto: bool = True
     subagent_model: str | None = None
     reasoning_effort: Literal["default", "off", "low", "medium", "high", "max"] = "default"
     subagent_reasoning_effort: Literal["default", "off", "low", "medium", "high", "max"] = "default"
@@ -473,7 +480,7 @@ def chat_stream(payload: ChatRequest) -> StreamingResponse:
     state = build_chat_state(payload)
     conversation_id = payload.conversation_id or session_store.create_conversation_id()
     try:
-        session_store.conversation_path(conversation_id)
+        session_store.validate_id(conversation_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     run_id = (payload.run_id or uuid.uuid4().hex).strip() or uuid.uuid4().hex
@@ -533,8 +540,10 @@ def chat_stream(payload: ChatRequest) -> StreamingResponse:
                 state=final_state or public_state(state),
                 attachments=[model_to_dict(item) for item in payload.attachments],
             )
+            answer = next((str(e.get("text") or "") for e in reversed(turn_events) if e.get("type") == "assistant"), "")
+            if state.get("memory_auto") and answer:
+                memory_extract.schedule(payload.message, answer, conversation_id, str(state.get("subagent_model") or ""))
             if len(saved.get("events") or []) == len(turn_events) + 1 and saved.get("title_auto"):
-                answer = next((str(e.get("text") or "") for e in reversed(turn_events) if e.get("type") == "assistant"), "")
                 titles.schedule_title(
                     conversation_id,
                     payload.display_message or payload.message,
@@ -623,7 +632,7 @@ async def conversation_live(conversation_id: str, request: Request) -> Streaming
     """Server-sent events for things that happen outside a user's own turn: sub-agent updates and wake turns."""
 
     try:
-        session_store.conversation_path(conversation_id)
+        session_store.validate_id(conversation_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     loop = asyncio.get_running_loop()
@@ -651,7 +660,7 @@ async def conversation_live(conversation_id: str, request: Request) -> Streaming
 @app.get("/api/conversations/{conversation_id}/subagents")
 def list_conversation_subagents(conversation_id: str) -> dict[str, Any]:
     try:
-        session_store.conversation_path(conversation_id)
+        session_store.validate_id(conversation_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return subagent_overview(conversation_id)
@@ -713,7 +722,7 @@ def branch_conversation(conversation_id: str, payload: BranchPayload) -> dict[st
 @app.get("/api/conversations/{conversation_id}/parameters")
 def list_conversation_parameters(conversation_id: str) -> dict[str, Any]:
     try:
-        session_store.conversation_path(conversation_id)
+        session_store.validate_id(conversation_id)
         return {"parameters": parameterSave.list_parameters(conversation_id)}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -836,22 +845,28 @@ def ingest_rag_document(payload: RagIngestPayload) -> dict[str, Any]:
 
 
 @app.post("/api/uploads")
-async def upload_file(request: Request, filename: str = Query("upload.bin")) -> dict[str, Any]:
-    root = upload_root()
+async def upload_file(
+    request: Request, filename: str = Query("upload.bin"), conversation_id: str = Query("")
+) -> dict[str, Any]:
+    """Store an attached file in the conversation's own folder (deleted with it); without one it is a loose upload."""
+
     clean_name = clean_upload_name(filename)
-    upload_id = uuid.uuid4().hex
-    upload_dir = root / upload_id
-    upload_dir.mkdir(parents=True, exist_ok=False)
-    path = upload_dir / clean_name
+    try:
+        conversation_id = session_store.validate_id(conversation_id) if conversation_id.strip() else ""
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     body = await request.body()
     if not body:
         raise HTTPException(status_code=400, detail="upload body is empty")
-    path.write_bytes(body)
+    upload_id = uuid.uuid4().hex
+    upload_dir = layout.new_upload_dir(upload_id, conversation_id)
+    path = upload_dir / clean_name
+    write_bytes_atomic(path, body)
     content_type = request.headers.get("content-type") or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     url = f"/api/uploads/{upload_id}/{quote(path.name)}"
     return {
         "id": upload_id,
-        "path": relative_to_project(path),
+        "path": layout.relative_to_project(path),
         "filename": path.name,
         "content_type": content_type,
         "size": path.stat().st_size,
@@ -895,7 +910,7 @@ def write_data_file(payload: DataFilePayload) -> dict[str, Any]:
     if resolved.suffix.lower() not in TEXT_SUFFIXES:
         raise HTTPException(status_code=400, detail="unsupported text file type")
     resolved.parent.mkdir(parents=True, exist_ok=True)
-    resolved.write_text(payload.content, encoding="utf-8")
+    write_text_atomic(resolved, payload.content)
     return {
         "path": relative_to_project(resolved),
         "status": "saved",
@@ -919,7 +934,7 @@ def import_data_file(payload: DataImportPayload) -> dict[str, Any]:
     if resolved.suffix.lower() not in TEXT_SUFFIXES:
         raise HTTPException(status_code=400, detail="unsupported text file type")
     resolved.parent.mkdir(parents=True, exist_ok=True)
-    resolved.write_text(payload.content, encoding="utf-8")
+    write_text_atomic(resolved, payload.content)
     status = refresh_rag_for(resolved, payload.split_mode, payload.chunk_model)
     return {"path": relative_to_project(resolved), "status": "saved", "rag": status}
 
@@ -975,48 +990,40 @@ def list_prompts() -> dict[str, Any]:
 
 @app.get("/api/automations")
 def list_automations() -> dict[str, Any]:
-    root = automation_root()
-    root.mkdir(parents=True, exist_ok=True)
-    items = [automation_summary(path) for path in sorted(root.glob("*.json"), reverse=True)]
-    return {"items": items}
+    return {"items": [automation_summary(automation_id, data) for automation_id, data in reversed(automation_store.list_items())]}
 
 
 @app.post("/api/automations")
 def create_automation(payload: AutomationPayload) -> dict[str, Any]:
-    root = automation_root()
-    root.mkdir(parents=True, exist_ok=True)
-    path = root / new_automation_filename(payload.title or payload.action)
-    write_automation(path, payload)
-    return {"status": "saved", "item": automation_summary(path)}
+    automation_id = automation_store.new_id(payload.title or payload.action)
+    return {"status": "saved", "item": write_automation(automation_id, payload)}
 
 
 @app.get("/api/automations/{automation_id}")
 def read_automation(automation_id: str) -> dict[str, Any]:
-    path = resolve_automation_path(automation_id)
+    clean_id, data = require_automation(automation_id)
     return {
-        "item": automation_summary(path),
-        "content": read_automation_payload(path),
-        "runs": list_run_records(automation_run_root(), automation_id=path.name, limit=20),
+        "item": automation_summary(clean_id, data),
+        "content": data,
+        "runs": list_run_records(automation_id=clean_id, limit=20),
     }
 
 
 @app.get("/api/automation-runs")
 def automation_runs(limit: int = Query(50, ge=1, le=200), automation_id: str = Query("")) -> dict[str, Any]:
     clean_id = clean_automation_name(automation_id) if automation_id else None
-    return {"items": list_run_records(automation_run_root(), automation_id=clean_id, limit=limit)}
+    return {"items": list_run_records(automation_id=clean_id, limit=limit)}
 
 
 @app.put("/api/automations/{automation_id}")
 def update_automation(automation_id: str, payload: AutomationPayload) -> dict[str, Any]:
-    path = resolve_automation_path(automation_id, allow_missing=True)
-    write_automation(path, payload)
-    return {"status": "saved", "item": automation_summary(path)}
+    return {"status": "saved", "item": write_automation(clean_automation_name(automation_id), payload)}
 
 
 @app.delete("/api/automations/{automation_id}")
 def delete_automation(automation_id: str) -> dict[str, str]:
-    path = resolve_automation_path(automation_id)
-    path.unlink()
+    clean_id, _ = require_automation(automation_id)
+    automation_store.delete(clean_id)
     return {"status": "deleted"}
 
 
@@ -1025,7 +1032,7 @@ def import_skill(payload: SkillPayload) -> dict[str, Any]:
     name = clean_single_name(payload.name)
     path = allowed_root("skills") / name / "SKILL.md"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(payload.content, encoding="utf-8")
+    write_text_atomic(path, payload.content)
     status = refresh_rag()
     return {"path": relative_to_project(path), "status": "saved", "rag": status}
 
@@ -1100,6 +1107,7 @@ def build_chat_state(payload: ChatRequest) -> ChatState:
         "web_search_mode": options["web_search_mode"],
         "web_search_provider": options["web_search_provider"],
         "web_search_auto_switch": options["web_search_auto_switch"],
+        "memory_auto": bool(options.get("memory_auto", True)),
         "rag_mode": options["rag_mode"],
         "rag_include_knowledge": options["rag_include_knowledge"],
         "rag_include_memory": options["rag_include_memory"],
@@ -1166,24 +1174,23 @@ HISTORY_STATE_KEYS = [
     "injected_results",
     "plan_sent",
     "plan",
+    "todos",
 ]
 
 
 def saved_conversation_state(conversation_id: str) -> dict[str, Any]:
     try:
-        return session_store.read_conversation(conversation_id).get("state") or {}
+        return session_store.state_of(conversation_id)
     except ValueError:
         return {}
 
 
 def adopt_saved_history(state: dict[str, Any], conversation_id: str, client_rev: int) -> None:
-    """A wake turn may have advanced the conversation while this request waited: server history wins."""
+    """The server's saved history is the truth: a wake turn may have advanced the conversation, and a client may be
+    stale. The client's copy is used only for a conversation that has nothing saved yet."""
 
-    try:
-        saved = session_store.read_conversation(conversation_id).get("state") or {}
-    except ValueError:
-        return
-    if int(saved.get("rev") or 0) <= client_rev:
+    saved = saved_conversation_state(conversation_id)
+    if not saved:
         return
     for key in HISTORY_STATE_KEYS:
         if key in saved:
@@ -1205,7 +1212,9 @@ def resolve_artifact_path(path_text: str) -> Path:
     raw = Path(path_text)
     path = raw if raw.is_absolute() else PROJECT_ROOT / raw
     resolved = path.resolve()
-    if not any(is_relative_to(resolved, root.resolve()) for root in ARTIFACT_ROOTS):
+    if not layout.is_artifact_path(layout.relative_to_project(resolved)) and not any(
+        is_relative_to(resolved, root.resolve()) for root in ARTIFACT_ROOTS
+    ):
         raise HTTPException(status_code=400, detail="artifact path is not allowed")
     return resolved
 
@@ -1294,7 +1303,7 @@ def load_mcp_config() -> dict[str, Any]:
 def save_mcp_config(config: dict[str, Any]) -> None:
     local_path = mcp_local_config_path()
     local_path.parent.mkdir(parents=True, exist_ok=True)
-    local_path.write_text(json.dumps(config, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    write_text_atomic(local_path, json.dumps(config, ensure_ascii=False, indent=2) + "\n")
 
 
 def mcp_local_config_path() -> Path:
@@ -1352,15 +1361,10 @@ def clean_upload_id(upload_id: str) -> str:
     return clean.lower()
 
 
-def upload_root() -> Path:
-    return (PROJECT_ROOT / "backend" / "runtime" / "uploads").resolve()
-
-
 def resolve_uploaded_file_path(upload_id: str, filename: str) -> Path:
-    root = upload_root()
-    path = (root / clean_upload_id(upload_id) / clean_upload_name(filename)).resolve()
-    if not is_relative_to(path, root):
-        raise HTTPException(status_code=400, detail="upload path is not allowed")
+    path = layout.upload_file(clean_upload_id(upload_id), clean_upload_name(filename))
+    if path is None:
+        raise HTTPException(status_code=404, detail="upload not found")
     return path
 
 
@@ -1373,41 +1377,23 @@ def absolute_request_url(request: Request, path: str) -> str:
     return str(request.base_url).rstrip("/") + path
 
 
-def automation_root() -> Path:
-    return (PROJECT_ROOT / "backend" / "runtime" / "automations").resolve()
-
-
-def automation_run_root() -> Path:
-    return (PROJECT_ROOT / "backend" / "runtime" / "automation_runs").resolve()
-
-
-def resolve_automation_path(automation_id: str, *, allow_missing: bool = False) -> Path:
-    name = clean_automation_name(automation_id)
-    path = (automation_root() / name).resolve()
-    if not is_relative_to(path, automation_root()):
-        raise HTTPException(status_code=400, detail="automation path is not allowed")
-    if not allow_missing and not path.is_file():
-        raise HTTPException(status_code=404, detail="automation not found")
-    return path
-
-
 def clean_automation_name(name: str) -> str:
-    clean = Path(name.replace("\\", "/")).name.strip()
-    if not clean or clean in {".", ".."} or ".." in clean:
-        raise HTTPException(status_code=400, detail="invalid automation name")
-    if Path(clean).suffix and Path(clean).suffix.lower() != ".json":
-        raise HTTPException(status_code=400, detail="automation must be a json file")
-    return clean if clean.lower().endswith(".json") else f"{clean}.json"
+    try:
+        return automation_store.normalize_id(name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def new_automation_filename(title: str) -> str:
-    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", title.strip().lower()).strip("-") or "automation"
-    return f"{int(time.time())}-{slug[:48]}.json"
+def require_automation(automation_id: str) -> tuple[str, dict[str, Any]]:
+    clean_id = clean_automation_name(automation_id)
+    data = automation_store.get(clean_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="automation not found")
+    return clean_id, data
 
 
-def write_automation(path: Path, payload: AutomationPayload) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    current = read_automation_payload(path) if path.exists() else {}
+def write_automation(automation_id: str, payload: AutomationPayload) -> dict[str, Any]:
+    current = automation_store.get(automation_id) or {}
     data = {
         **current,
         "title": payload.title.strip() or payload.action,
@@ -1423,27 +1409,15 @@ def write_automation(path: Path, payload: AutomationPayload) -> None:
         "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     data.setdefault("created_at", data["updated_at"])
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    automation_store.save(automation_id, data)
+    return automation_summary(automation_id, data)
 
 
-def read_automation_payload(path: Path) -> dict[str, Any]:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
-        raise HTTPException(status_code=500, detail=f"invalid automation json: {path.name}") from exc
-    if not isinstance(data, dict):
-        raise HTTPException(status_code=500, detail=f"invalid automation json: {path.name}")
-    return data
-
-
-def automation_summary(path: Path) -> dict[str, Any]:
-    data = read_automation_payload(path)
+def automation_summary(automation_id: str, data: dict[str, Any]) -> dict[str, Any]:
     schedule = data.get("schedule") if isinstance(data.get("schedule"), dict) else {}
-    recent_runs = list_run_records(automation_run_root(), automation_id=path.name, limit=3)
     return {
-        "id": path.name,
-        "path": relative_to_project(path),
-        "title": str(data.get("title") or path.stem),
+        "id": automation_id,
+        "title": str(data.get("title") or automation_id.removesuffix(".json")),
         "action": str(data.get("action") or "reminder"),
         "enabled": bool(data.get("enabled", True)),
         "prompt": str(data.get("prompt") or ""),
@@ -1451,8 +1425,7 @@ def automation_summary(path: Path) -> dict[str, Any]:
         "schedule_kind": str(schedule.get("kind") or ""),
         "next_run_at": str(schedule.get("nextRunAt") or ""),
         "last_run": data.get("last_run") if isinstance(data.get("last_run"), dict) else {},
-        "recent_runs": recent_runs,
-        "run_log": "backend/runtime/automation_runs/runs-YYYYMMDD.jsonl",
+        "recent_runs": list_run_records(automation_id=automation_id, limit=3),
         "conversation_id": str(data.get("conversation_id") or ""),
         "created_at": str(data.get("created_at") or ""),
         "updated_at": str(data.get("updated_at") or ""),

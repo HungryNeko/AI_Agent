@@ -1,7 +1,7 @@
 import pytest
 
-from tools import fileReader
-from tools.fileReader import FileReadRequest
+from tools.files import reader as fileReader
+from tools.files.reader import FileReadRequest
 from tools.settings import FileReaderSettings
 
 

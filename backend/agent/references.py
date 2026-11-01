@@ -6,7 +6,7 @@ import re
 import mimetypes
 from pathlib import Path
 
-from agent import session_store
+from agent import layout, session_store
 from agent.config import PROJECT_ROOT
 
 TOKEN_RE = re.compile(r"@(tool|file|history):([^\s]+)")
@@ -15,7 +15,6 @@ ALLOWED_FILE_ROOTS = [
     PROJECT_ROOT / "data" / "memory",
     PROJECT_ROOT / "data" / "skills",
     PROJECT_ROOT / "data" / "knowledge",
-    PROJECT_ROOT / "backend" / "runtime" / "uploads",
 ]
 MAX_REFERENCE_CHARS = 8_000
 TEXT_SUFFIXES = {".md", ".txt", ".json", ".yaml", ".yml", ".csv", ".tsv", ".log", ".py", ".js", ".jsx", ".ts", ".tsx", ".html", ".css"}
@@ -52,6 +51,8 @@ def resolve_file(path_text: str) -> Path | None:
     raw = Path(path_text)
     path = raw if raw.is_absolute() else PROJECT_ROOT / raw
     resolved = path.resolve() if path.exists() else path.parent.resolve() / path.name
+    if layout.is_upload_path(relative_to_project(resolved)):
+        return resolved
     for root in ALLOWED_FILE_ROOTS:
         root_resolved = root.resolve()
         if resolved == root_resolved or is_relative_to(resolved, root_resolved):

@@ -1,7 +1,7 @@
 import pytest
 
-from tools import fileEditor
-from tools.fileEditor import FileEditRequest
+from tools.files import editor as fileEditor
+from tools.files.editor import FileEditRequest
 from tools.settings import FileEditorSettings
 
 

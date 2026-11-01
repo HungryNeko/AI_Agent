@@ -31,13 +31,13 @@ React UI
        -> conversation_end                 when the model gives a final answer
        -> tool_call -> assistant_step      when the model emits tool_calls
        -> tool_error -> assistant_step     when parsing/execution needs correction
-  -> save conversation JSON under backend/runtime/conversations
+  -> save the turn's events to the SQLite database (backend/runtime/app.db)
 ```
 
 The graph uses native OpenAI-compatible `tools` and `tool_calls`. Do not replace this
 with model-written JSON embedded in normal assistant text. The graph has no persistent
 LangGraph checkpointer: the frontend carries the public chat state between turns, and
-the server separately saves full conversation JSON.
+the server separately saves the full conversation (header row + numbered events) in SQLite.
 
 ## Important paths
 
@@ -58,10 +58,15 @@ the server separately saves full conversation JSON.
   FastAPI lifespan.
 - `backend/agent/reviewer.py`: optional AI review for high-risk tool requests.
 - `backend/prompts/`: fixed system/tool rules and small per-turn dynamic context.
-- `backend/tools/request.py`: tool schemas and parsed request types.
+- `backend/tools/request/`: tool schemas (`schemas*.py`), one parser per tool (`parse.py`), `dispatch.py` (which tools a
+  conversation gets, tool calls to requests), `types.py` (`ToolRequest`).
 - `backend/tools/settings.py`: backend-only tool modes, limits, and paths.
 - `backend/tools/executor.py`: central dispatcher and tool-result formatting.
 - `backend/tools/rag/`: the RAG package (chunking, contextual retrieval, BM25, vectors, fusion, reranking, index, search).
+- Tools by feature, one folder each: `tools/files/` (reader, editor, lock), `tools/web/` (search, curl, native), `tools/code/`
+  (python, procs, bridge, custom tools, parameters), `tools/chat/` (question, approval, plan, todo), `tools/app/`
+  (automation, settings tool, models, history), `tools/mcp/` (tool, config, sessions, files, images, paths),
+  `tools/memory/` (see below). A complex feature is a folder of small single-purpose modules, never one long file.
 
 ### Frontend
 
@@ -87,11 +92,17 @@ the server separately saves full conversation JSON.
   `data/skills/<name>/SKILL.md`.
 - `backend/runtime/user_data/{knowledge,memory,skills}`: UI-editable user RAG data,
   ignored by Git.
-- `backend/runtime/conversations`: saved full conversation/event JSON.
-- `backend/runtime/{uploads,python_runs,mcp_artifacts}`: uploaded/generated artifacts.
-- `backend/runtime/logs`: append-only redacted JSONL debug logs.
-- `backend/runtime/{automations,automation_runs}`: scheduled task definitions and run
-  records.
+- `backend/runtime/app.db`: SQLite (WAL, mode 0600): conversations + their events, automations + run records. Only
+  `backend/agent/db/` writes SQL; `agent/session_store.py` is the facade for conversations.
+- `backend/runtime/conversations/<id>/`: everything one conversation owns, deleted with it (`uploads/`, `parameters/`,
+  `workspace/`, `runs/`, `mcp/`, `subagents/`); `agent/layout.py` defines the layout. `backend/runtime/uploads` only holds
+  uploads of no conversation (a document staged on the Data page). Memory, knowledge and skills are never conversation
+  files: deleting a conversation does not touch them.
+- `backend/runtime/legacy/`: old JSON files kept after `agent/migrate/` imported them.
+- `backend/runtime/logs`: append-only redacted JSONL debug logs (daily files older than 30 days are pruned at startup).
+
+Storage details, the migration of old data (automatic at startup, or `backend/scripts/migrate_storage.py`) and how to
+add storage are in `docs/storage.md`.
 
 Tracked system RAG files are read-only through the Data UI. User data under
 `backend/runtime/user_data` is writable. After memory, knowledge, or skills change,
@@ -104,7 +115,7 @@ rebuild the RAG index so the new content is searchable.
   through the provider's `native_web` config: a preset such as `openrouter`/`dashscope` or `{"body": {...}, "tools": [...]}`
   merged into the request, or `endpoints` for providers that host search/fetch as separate authenticated endpoints:
   DeepSeek's `POST /v1/tools/search` and `/v1/tools/fetch` are used automatically for api.deepseek.com and become the
-  `nativeWebSearch` and `webFetch` tools, see `tools/nativeWeb.py`) and `both`.
+  `nativeWebSearch` and `webFetch` tools, see `tools/web/native.py`) and `both`.
 - `rag`: hybrid search over system and user knowledge, memory, and skills; the code is the package
   `backend/tools/rag/` (one job per module, listed in `docs/rag-ingestion.md`). Chunks are indexed twice, for BM25 and as
   vectors (local character n-grams by default, or a provider's embedding model), after an optional LLM-written context
@@ -117,10 +128,14 @@ rebuild the RAG index so the new content is searchable.
   chunking, the caches and the limits are in `docs/rag-ingestion.md`.
 - `curl`: bounded public HTTP(S) GET only; credentials in URLs, localhost, and private
   IP targets are blocked.
+- `shell` (Agent mode, on with python mode; not for automations): one command line like a terminal (`tools/code/shell.py`),
+  in the conversation's workspace folder, at the current security level (not L1; unprivileged user at L2; the backend itself
+  at L3), environment scrubbed of the backend's secrets, timeout 60 s (max 900), only commands that wipe a system or disk are
+  refused; a high-risk request for aiReview.
 - `python`: calculations, analysis, local reads/network use, plots, and artifacts under
-  `backend/runtime/python_runs`; obvious destructive behavior and direct writes outside
+  `backend/runtime/conversations/<id>/runs`; obvious destructive behavior and direct writes outside
   the run directory are blocked. Each call gets a fresh run directory; state that must outlive a call goes in
-  the persistent `WORKSPACE` folder (`python_runs/_workspaces/<conversation or sub-agent>`, writable, removed
+  the persistent `WORKSPACE` folder (`conversations/<id>/workspace`, a sub-agent's in `workspace/agents/<scope>`; writable, removed
   when the conversation is deleted).
   Code run by `python` and by custom tools can call back into the backend through `tools/bridge.py` (file-based RPC, no
   port): `call_mcp`, `list_mcp_servers`, `list_mcp_tools`, `ask_llm` (one completion) and `run_agent` (a full agent loop on a
@@ -154,10 +169,21 @@ rebuild the RAG index so the new content is searchable.
   and are recorded in `_background.json`. Deleting the conversation or stopping the server kills everything.
   When one finishes and nobody was waiting for it, `agent/wakeups.py` starts a server-side turn in that conversation
   with a `systemEvent:` message, so the agent is woken instead of polling. Transcripts live under
-  `backend/runtime/subagents/<conversation>/`.
+  `backend/runtime/conversations/<conversation>/subagents/`.
 - `model`: lists/refreshes provider catalogs or switches the current conversation model,
   without exposing backend credentials.
 - `plan`: updates/finalizes a session plan for review; explicit exports use `data/plans`.
+- `todo` (Agent mode, not sub-agents): the visible checklist the prompt asks the model to keep so the user sees what it is
+  doing; the model sends the whole list (pending/running/done, one running; `get` reads it back with started/finished times,
+  `clear` or an empty list closes it), the graph keeps it in `state.todos` and emits `todos_updated`; the UI shows it above
+  the composer, a finished list until the user's next message.
+- `memory` (Agent mode, not sub-agents; writes only in turns the user started): core memory (a short text capped in code
+  that goes into every new conversation's system prompt, versioned, restorable) and long-term memories (type
+  long_term/short_term/experience, importance, confidence, status, event_time, edges forming a DAG). Both live in a
+  LangGraph `SqliteStore` (`backend/runtime/user_data/memory.db`, `tools/memory/backend.py`); active long-term memories
+  are indexed by RAG under virtual paths `backend/runtime/memory/structured/<id>.md` (a search that returns one counts as a
+  use); after a turn `memory_auto` lets a helper model add memories the USER stated (`tools/memory/extract.py`) and every
+  100 additions `maintain.py` expires, merges and reflects. Wake-ups and automations run with `memory_readonly`.
 - `createTool`: manages user-level Python tools under `data/custom_tools`, exposed as
   `custom__name` functions in Agent mode.
 
@@ -250,6 +276,9 @@ python backend/scripts/simple_chat.py --loop
 # Backend tests
 python -m pytest backend/tests
 
+# Move an old runtime folder (JSON conversations) to the database; the server also does this at startup
+python backend/scripts/migrate_storage.py --dry-run
+
 # Frontend
 npm --prefix frontend ci
 npm --prefix frontend run dev
@@ -310,23 +339,23 @@ the matching frontend call. Preserve SSE event types already consumed by the UI:
   each do one job instead of one long file.
 - Preserve bounded outputs, project-root checks, secret redaction, SSRF protection, and
   file approval semantics when changing tools.
+- Storage: a record that is listed or searched goes in SQLite (`agent/db/`, new numbered migration in `schema.py`; never
+  edit an old one); a file a tool produces for a conversation goes in its folder (`layout.subdir(owner, name)`, owner from
+  `layout.current_owner()`), so deleting the conversation removes it. Long-term information (memory, knowledge) is never
+  stored in the conversation folder or the database tables of conversations. Writes of settings/config/data files use
+  `agent/atomic.py` (`write_text_atomic`), never a plain `write_text`.
 - Treat `backend/runtime` and ignored local config as user-owned local state. Do not
   delete or commit them.
 - Preserve unrelated dirty-worktree files. Inspect `git status` before editing.
 - Add or update focused tests under `backend/tests` for backend behavior. The frontend
   currently has no automated test suite, so at minimum run its production build.
 
-## Verification snapshot (2026-09-15)
+## Verification snapshot (2026-11-01)
 
-- `python -m compileall -q backend/agent backend/tools backend/prompts backend/scripts`
-  passes in the current checkout.
-- File reader, graph, tool, prompt, and LLM tests pass: `92 passed`.
-- The full backend suite reaches `168 passed, 1 failed` when dependencies are supplied
-  from a temporary Python 3.11 test environment. The remaining pre-existing MCP server
-  assertion expects an omitted `headers` key, while the endpoint returns `headers: {}`;
-  it is unrelated to `fileReader`.
-- The RAG index uses local TF-IDF character n-grams without a model download or neural
-  inference step. The current simple-mode local index has 5
-  documents and 7 chunks; an unchanged refresh reused all 5 documents with zero LLM
-  calls. LLM chunking and ingestion behavior is covered in `docs/rag-ingestion.md`.
-- `npm --prefix frontend run build` passes with Vite 8.2.2.
+- Backend suite: `python -m pytest backend/tests` passes except two plan-export tests that need a temporary directory
+  inside the project (pre-existing, unrelated to storage).
+- The memory events (`memory_changed`, `memory_used`) are shown above the Activity bar of a turn; `todos_updated` drives the
+  checklist above the composer.
+- Run in Docker (`docker-compose.local.yml`): SQLite WAL works on a Windows bind mount, the L2 user can write its run
+  folder but cannot read `app.db` or `user_data/memory.db`, and old JSON conversations migrate at startup.
+- `npm --prefix frontend run build` passes.

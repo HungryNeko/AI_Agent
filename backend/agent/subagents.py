@@ -27,13 +27,13 @@ from pathlib import Path
 from typing import Any
 
 from agent import wakeups
-from agent.config import PROJECT_ROOT
+from agent import layout
+from agent.atomic import write_text_atomic
 from agent.debug_log import log_event, log_exception
 from agent.runs import is_cancelled_run
-from tools import procs
+from tools.code import procs as procs
 from tools.subagent import MAX_BLOCKING_SECONDS, SubagentRequest, SubagentTask, TaskItem
 
-ROOT = PROJECT_ROOT / "backend" / "runtime" / "subagents"
 MAX_PER_CONVERSATION = 4  # running or queued at once
 MAX_RUNNING_TOTAL = 8  # real threads executing at once, across conversations
 AGENT_TIMEOUT_SECONDS = 3600.0
@@ -41,7 +41,7 @@ RESULT_LIMIT_CHARS = 8000  # what the main agent sees of a result
 EVENT_LIMIT = 300
 FINISHED = {"done", "failed", "cancelled", "timeout", "interrupted"}
 ACTIVE = {"queued", "running"}
-BLOCKED_TOOLS = ("agent", "approval", "plan")  # no recursion, nobody to ask, no plan mode
+BLOCKED_TOOLS = ("agent", "approval", "plan", "todo", "memory")  # no recursion, nobody to ask, no plan mode, no checklist of their own
 
 _SLOTS = threading.BoundedSemaphore(MAX_RUNNING_TOTAL)
 
@@ -160,14 +160,13 @@ class SubagentManager:
     # ------------------------------------------------------------ lookup / persistence
 
     def _dir(self, conversation_id: str) -> Path:
-        return ROOT / conversation_id
+        return layout.subdir(conversation_id, layout.SUBAGENTS)
 
     def _write_json(self, conversation_id: str, filename: str, data: Any) -> None:
         try:
             directory = self._dir(conversation_id)
-            directory.mkdir(parents=True, exist_ok=True)
-            (directory / filename).write_text(json.dumps(data, ensure_ascii=False, default=str), encoding="utf-8")
-        except OSError as exc:
+            write_text_atomic(directory / filename, json.dumps(data, ensure_ascii=False, default=str))
+        except (OSError, ValueError) as exc:
             log_exception("subagent.save_error", exc, conversation_id=conversation_id, file=filename)
 
     def _save(self, agent: SubAgent, status: str | None = None) -> None:
@@ -384,6 +383,7 @@ class SubagentManager:
         return build_state(
             settings,
             conversation_id=f"{agent.conversation_id}-{agent.id}",
+            owner=agent.conversation_id,
             tools=agent.tools,
             model=agent.model,
             max_rounds=agent.max_rounds,
@@ -624,12 +624,16 @@ def build_state(
     model: str,
     max_rounds: int,
     python_timeout: float,
+    owner: str = "",
 ) -> dict[str, Any]:
-    """Chat state for an agent started by another agent (sub-agent) or by python code (run_agent)."""
+    """Chat state for an agent started by another agent (sub-agent) or by python code (run_agent).
+
+    `owner` is the conversation whose folder holds the agent's files; it is deleted together with that conversation."""
 
     state: dict[str, Any] = {
         "message": "",
         "conversation_id": conversation_id,
+        "owner_conversation_id": owner or conversation_id,
         "conversation_mode": "agent" if tools == "full" else "ask",
         "web_search_mode": settings.web_search.ui_mode,
         "web_search_provider": settings.web_search.provider,
@@ -674,6 +678,7 @@ def run_inline_agent(
     state = build_state(
         settings,
         conversation_id=f"{getattr(settings, 'conversation_id', '') or 'inline'}-inline-{uuid.uuid4().hex[:6]}",
+        owner=str(getattr(settings, "owner_conversation_id", "") or getattr(settings, "conversation_id", "") or ""),
         tools=tools,
         model=model or str(getattr(settings, "subagent_model", "") or "") or str(getattr(settings, "model", "") or ""),
         max_rounds=max_rounds,

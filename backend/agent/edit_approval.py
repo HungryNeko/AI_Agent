@@ -12,7 +12,7 @@ from dataclasses import asdict, fields, replace
 from typing import Any
 
 from tools.executor import execute_tool
-from tools.fileEditor import FileEditRequest
+from tools.files.editor import FileEditRequest
 from tools.request import ToolRequest
 from tools.settings import make_tool_settings
 

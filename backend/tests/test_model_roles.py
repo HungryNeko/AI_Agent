@@ -153,7 +153,6 @@ def spawn_settings(**kw):
 
 
 def test_sub_agents_use_the_sub_agent_model_unless_a_task_names_one(monkeypatch, tmp_path):
-    monkeypatch.setattr(subagents, "ROOT", tmp_path)
     manager = subagents.SubagentManager()
     monkeypatch.setattr(manager, "_start", lambda agent, message: None)
     cfg = spawn_settings(subagent_model="p:small", subagent_reasoning="low")
@@ -180,7 +179,7 @@ def test_inline_agents_and_ask_llm_follow_the_sub_agent_model(monkeypatch):
     assert seen["state"]["model"] == "p:small" and seen["state"]["reasoning_effort"] == "medium"
     assert subagents.run_inline_agent(cfg, "task", model="p:other") == "answer" and seen["state"]["model"] == "p:other"
 
-    from tools.bridge import ToolBridge
+    from tools.code.bridge import ToolBridge
 
     calls = []
     monkeypatch.setattr(llm, "complete_chat_once", lambda messages, **kw: calls.append(kw) or {"content": "text"})

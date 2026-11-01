@@ -34,6 +34,7 @@ def build_system_prompt(
     mcp_mode: str = "off",
     history_mode: str = "off",
     instruction_text: str | None = None,
+    core_memory: str = "",
     rag_context: str | None = None,
     web_search_results: list[str] | None = None,
     rag_results: list[str] | None = None,
@@ -55,6 +56,7 @@ def build_system_prompt(
         context_rules,
         tool_rules,
         format_instruction(instruction_text),
+        core_memory.strip(),
     ]
     return "\n\n".join(part for part in parts if part).strip()
 

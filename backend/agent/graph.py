@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from langgraph.graph import END, START, StateGraph
 
-from agent import edit_approval
+from agent import edit_approval, layout
 from agent.citation_check import citation_check, route_after_citation_check
 from agent.app_settings import load_app_settings
 from agent.config import PROJECT_ROOT, load_system_prompt
@@ -26,8 +26,13 @@ from agent.references import resolve_reference_context
 from agent.reviewer import ReviewDecision, earlier_user_messages, review_tool_request
 from prompts.context import TOOL_BUDGET_NOTICE, build_context_prompt, format_current_time
 from prompts.tools import build_tools_prompt_from_settings, format_available
-from tools import parameterSave, rag, security
-from tools import models as model_tool
+from tools import rag, security
+from tools.code import parameters as parameterSave
+from tools.chat import todo as todo_tool
+from tools.memory import core as memory_core
+from tools.memory import request as memory_request
+from tools.memory import searchable
+from tools.app import models as model_tool
 from tools.executor import execute_tool
 from tools.request import ToolRequest, build_openai_tools, parse_openai_tool_calls
 from tools.settings import ToolSettings, make_tool_settings
@@ -59,7 +64,11 @@ class AgentEvent(TypedDict, total=False):
 
 class ChatState(TypedDict):
     message: str
+    todos: NotRequired[list[dict[str, str]]]
+    memory_readonly: NotRequired[bool]
+    memory_auto: NotRequired[bool]
     conversation_id: NotRequired[str]
+    owner_conversation_id: NotRequired[str]
     parameters: NotRequired[list[dict[str, Any]]]
     messages: NotRequired[list[Message]]
     model: NotRequired[str]
@@ -175,6 +184,8 @@ def first_state(state: ChatState) -> dict[str, Any]:
     settings = replace(
         settings,
         conversation_id=conversation_id,
+        owner_conversation_id=str(state.get("owner_conversation_id") or conversation_id),
+        memory_writable=not state.get("memory_readonly"),
         blocked_tools=tuple(state.get("blocked_tools") or ()),
         run_id=str(state.get("run_id") or ""),
         model=str(state.get("model") or ""),
@@ -198,6 +209,7 @@ def first_state(state: ChatState) -> dict[str, Any]:
         mcp_mode=settings.mcp.mode,
         history_mode=settings.history.mode,
         instruction_text=load_instruction(),
+        core_memory=core_memory_prompt(),
         include_tool_rules=True,
         include_context_rules=True,
     )
@@ -370,18 +382,15 @@ def build_attachment_context(attachments: list[dict[str, Any]]) -> tuple[str, li
 
 
 def resolve_upload_path(path_text: str) -> Path:
-    root = (PROJECT_ROOT / "backend" / "runtime" / "uploads").resolve()
     if path_text.startswith("/api/uploads/"):
         parts = path_text.split("/", 4)
         if len(parts) == 5:
-            path_text = f"backend/runtime/uploads/{parts[3]}/{unquote(parts[4])}"
+            path_text = layout.upload_url_to_path(parts[3], unquote(parts[4]))
     raw = Path(path_text)
     path = raw if raw.is_absolute() else PROJECT_ROOT / raw
     resolved = path.resolve()
-    try:
-        resolved.relative_to(root)
-    except ValueError as exc:
-        raise ValueError("path is outside backend/runtime/uploads") from exc
+    if not layout.is_upload_path(relative_to_project(resolved)):
+        raise ValueError("path is not an uploaded file")
     if not resolved.is_file():
         raise ValueError("file not found")
     return resolved
@@ -389,6 +398,24 @@ def resolve_upload_path(path_text: str) -> Path:
 
 def relative_to_project(path: Path) -> str:
     return str(path.resolve().relative_to(PROJECT_ROOT)).replace("\\", "/")
+
+
+def core_memory_prompt() -> str:
+    """The core memory for the system prompt of a new conversation; a broken memory store never stops a chat."""
+
+    try:
+        return memory_core.prompt_section()
+    except Exception as exc:  # noqa: BLE001
+        log_exception("memory.core_error", exc)
+        return ""
+
+
+def agent_parameters(settings: ToolSettings) -> list[dict[str, Any]]:
+    """The saved parameters of this agent (a sub-agent has its own, inside its parent's folder)."""
+
+    if not settings.conversation_id:
+        return []
+    return parameterSave.list_parameters(settings.conversation_id, owner=settings.owner_conversation_id)
 
 
 def assistant_step(state: ChatState) -> dict[str, Any]:
@@ -464,12 +491,13 @@ def tool_call(state: ChatState) -> dict[str, Any]:
     question_pending: dict[str, Any] | None = None
     active_model = state.get("model")
     active_plan = dict(state.get("plan") or {})
+    active_todos = list(state.get("todos") or [])
     # Manual approval pauses the turn for the user, which only the main agent can do (sub-agents cannot ask).
     pause_for_edits = settings.file_editor.approval == "manual" and settings.allows("approval")
     pending_edits: list[dict[str, Any]] = []
 
     for request in tool_requests:
-        previous_parameters = parameterSave.list_parameters(settings.conversation_id) if settings.conversation_id else []
+        previous_parameters = agent_parameters(settings)
         review_decision = maybe_review_tool_request(request, state)
         if review_decision and not review_decision.approved:
             result = f'toolError: "aiReview denied {request.name}: {review_decision.reason}"'
@@ -477,11 +505,17 @@ def tool_call(state: ChatState) -> dict[str, Any]:
         else:
             if review_decision:
                 tool_events.append({"type": "ai_review", "tool": request.name, "text": f"approved: {review_decision.reason}"})
-            result = execute_tool(request, reviewed_tool_settings(request, settings))
+            if request.name == "todo" and request.todo_request:
+                # The checklist is part of the chat state, so the graph (not the executor) applies and reads it.
+                active_todos, result = todo_tool.apply(request.todo_request, active_todos)
+                if request.todo_request.action != "get":
+                    tool_events.append({"type": "todos_updated", "tool": "todo", "todos": active_todos})
+            else:
+                result = execute_tool(request, reviewed_tool_settings(request, settings))
         if pause_for_edits and request.name == "fileEditor" and request.file_edit and file_editor_approval_required(result):
             pending_edits.append(edit_approval.pending_edit(request.file_edit, result))
             result += edit_approval.PAUSE_NOTE
-        current_parameters = parameterSave.list_parameters(settings.conversation_id) if settings.conversation_id else []
+        current_parameters = agent_parameters(settings)
         if current_parameters != previous_parameters:
             tool_events.append({"type": "parameters_changed", "tool": "parameterSave",
                                 "text": f"Conversation parameters: {len(current_parameters)}",
@@ -528,6 +562,13 @@ def tool_call(state: ChatState) -> dict[str, Any]:
                 tool_events.append({"type": "model_changed", "tool": "model", "text": active_model})
             elif request.model_request.action == "refresh":
                 tool_events.append({"type": "models_changed", "tool": "model", "text": result})
+        elif request.name == "memory" and request.memory_request and not result.startswith("toolError"):
+            told = memory_request.notice(request.memory_request, result)
+            if told:
+                tool_events.append({"type": told[0], "tool": "memory", "text": told[1]})
+        elif request.name == "rag" and searchable.PATH_PREFIX in result:
+            used = result.count(searchable.PATH_PREFIX)
+            tool_events.append({"type": "memory_used", "tool": "rag", "text": f"Used memory ({used} found by search)"})
         elif request.name == "plan" and request.plan_request:
             item = request.plan_request
             active_plan = {
@@ -553,7 +594,8 @@ def tool_call(state: ChatState) -> dict[str, Any]:
         "tool_error": "",
         "question_pending": question_pending,
         "plan": active_plan or None,
-        "parameters": parameterSave.list_parameters(settings.conversation_id) if settings.conversation_id else [],
+        "todos": active_todos,
+        "parameters": agent_parameters(settings),
     }
     if active_model:
         update["model"] = active_model
@@ -602,7 +644,7 @@ def conversation_end(state: ChatState) -> dict[str, Any]:
     }
 
 
-def build_graph():
+def build_graph(checkpointer=None):
     graph = StateGraph(ChatState)
     graph.add_node("first_state", first_state)
     graph.add_node("conversation_begin", conversation_begin)
@@ -642,7 +684,7 @@ def build_graph():
     )
     graph.add_edge("tool_error", "assistant_step")
     graph.add_edge("conversation_end", END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 
 
 def new_chat_state(
@@ -957,6 +999,8 @@ def describe_tool_call_target(request: ToolRequest) -> str:
         return request.url
     if request.name == "python":
         return request.code
+    if request.name == "shell" and request.shell_request:
+        return request.shell_request.command
     if request.name == "rag" and request.rag_request:
         return request.rag_request.query or request.rag_request.path
     if request.name == "fileReader" and request.file_read:
@@ -1008,7 +1052,7 @@ def is_high_risk_tool_request(request: ToolRequest) -> bool:
         return request.rag_request.action == "ingest"
     if request.name == "fileEditor" and request.file_edit:
         return request.file_edit.action not in {"list", "read"}
-    if request.name == "python" or request.name.startswith("custom__"):
+    if request.name in {"python", "shell"} or request.name.startswith("custom__"):
         return True
     if request.name == "mcp" and request.mcp_request:
         return request.mcp_request.action == "callTool"

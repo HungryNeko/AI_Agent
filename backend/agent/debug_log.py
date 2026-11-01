@@ -7,7 +7,7 @@ import os
 import threading
 import traceback
 from dataclasses import asdict, is_dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +50,33 @@ def log_exception(event: str, exc: BaseException, **fields: Any) -> None:
 def log_path(now: datetime | None = None) -> Path:
     current = now or datetime.now(UTC)
     return log_dir() / f"agent-{current.strftime('%Y%m%d')}.jsonl"
+
+
+LOG_RETENTION_DAYS = 30
+
+
+def prune_logs(*, days: int | None = None, now: datetime | None = None) -> list[str]:
+    """Delete the daily log files older than `days` (default 30, `AI_AGENT_LOG_DAYS`; 0 keeps everything)."""
+
+    if days is None:
+        try:
+            days = int(os.environ.get("AI_AGENT_LOG_DAYS", LOG_RETENTION_DAYS))
+        except ValueError:
+            days = LOG_RETENTION_DAYS
+    folder = log_dir()
+    if days <= 0 or not folder.is_dir():
+        return []
+    cutoff = (now or datetime.now(UTC)).strftime("%Y%m%d")
+    limit = (datetime.strptime(cutoff, "%Y%m%d") - timedelta(days=days)).strftime("%Y%m%d")
+    removed = []
+    for path in sorted(folder.glob("agent-????????.jsonl")):
+        if path.stem[len("agent-"):] < limit:
+            try:
+                path.unlink()
+                removed.append(path.name)
+            except OSError:
+                continue
+    return removed
 
 
 def log_dir() -> Path:
