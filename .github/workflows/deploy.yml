@@ -1,9 +1,7 @@
 name: Deploy AI agent to server
 
 on:
-  push:
-    branches:
-      - main
+  # Manual only: run it from the Actions tab (Run workflow) when you want to deploy.
   workflow_dispatch:
 
 concurrency:
