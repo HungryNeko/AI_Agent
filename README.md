@@ -106,8 +106,7 @@ docker compose -f docker-compose.local.yml down
 
 ## Server deployment (Docker)
 
-Deployment is manual: open the Actions tab and run "Deploy AI agent to server" (Run workflow) on the branch you want.
-A push does not deploy. `.github/workflows/deploy.yml` then checks the code and sends a Git bundle
+On push to `main`, `.github/workflows/deploy.yml` checks the code and sends a Git bundle
 of that commit over SSH. The server imports it without connecting to GitHub, then
 runs `scripts/update_server.sh`, which builds and restarts `ai-agent-backend` and
 `ai-agent-frontend` via `docker-compose.yml`. This is independent of the
