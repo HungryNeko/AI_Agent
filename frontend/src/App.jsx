@@ -3033,7 +3033,7 @@ function SystemView({ theme, setTheme, language, setLanguage, text }) {
         <div className="editorHeader">
           <div>
             <h2>{text("系统设置", "System settings")}</h2>
-            <span>{text("这些设置只影响界面，不会混入当前对话提示词。", "These settings only affect the UI and are not injected into chat prompts.")}</span>
+            <span>{text("对所有对话生效，不会混入当前对话提示词。", "These apply to every chat and are not injected into chat prompts.")}</span>
           </div>
         </div>
         <div className="settingRows">
@@ -3046,9 +3046,68 @@ function SystemView({ theme, setTheme, language, setLanguage, text }) {
               <Segmented options={row.options} value={row.value} onChange={row.onChange} ariaLabel={row.title} />
             </div>
           ))}
+          <ChangeSetSettings text={text} />
         </div>
       </div>
     </section>
+  );
+}
+
+// The server reads this every turn, and the model's settings tool cannot change it.
+function ChangeSetSettings({ text }) {
+  const [config, setConfig] = useState(null);
+  const [draft, setDraft] = useState("");
+  const [status, setStatus] = useState("");
+
+  function show(data) {
+    const saved = data.settings.change_set;
+    setConfig(saved);
+    setDraft(saved.read_only_tools.join("\n"));
+  }
+
+  useEffect(() => {
+    fetchJson("/api/settings").then(show).catch((error) => setStatus(errorDetail(error)));
+  }, []);
+
+  async function save(patch) {
+    setStatus("");
+    try {
+      show(await fetchJson("/api/settings", { method: "PATCH", body: { patch: { change_set: patch } } }));
+    } catch (error) {
+      setStatus(errorDetail(error));
+    }
+  }
+
+  const title = text("MCP 写操作保护", "Guard MCP writes");
+  return (
+    <>
+      <div className="settingRow">
+        <div className="settingText">
+          <strong><ShieldCheck size={15} />{title}</strong>
+          <span>{text("写操作必须经过 changeSet：逐步检查，失败时倒序撤销。关闭后模型可直接调用。", "Writes must go through changeSet: each step is checked and undone in reverse on failure. Off lets the model call them directly.")}</span>
+          {status && <span>{status}</span>}
+        </div>
+        {config && (
+          <Segmented
+            options={[{ value: "on", label: text("开启", "On") }, { value: "off", label: text("关闭", "Off") }]}
+            value={config.enabled ? "on" : "off"}
+            onChange={(value) => save({ enabled: value === "on" })}
+            ariaLabel={title}
+          />
+        )}
+      </div>
+      {config?.enabled && (
+        <label className="field">
+          <span>{text("额外的只读 MCP 工具（每行一个，如 server.tool 或 server.*）", "Extra read-only MCP tools (one per line, e.g. server.tool or server.*)")}</span>
+          <textarea
+            className="smallTextArea"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={() => save({ read_only_tools: draft.split("\n").map((line) => line.trim()).filter(Boolean) })}
+          />
+        </label>
+      )}
+    </>
   );
 }
 

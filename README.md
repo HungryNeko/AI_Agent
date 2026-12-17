@@ -104,6 +104,13 @@ docker compose -f docker-compose.local.yml logs -f
 docker compose -f docker-compose.local.yml down
 ```
 
+## MCP write guard (changeSet)
+
+On by default: a model can call read-only MCP tools directly, but writes must go through `changeSet`, where every step
+has a check and an undo. A failed check undoes the earlier steps in reverse order, and the result says what is left if an
+undo fails. Turn it off, or name extra read-only tools, under System settings. It is not a database transaction: others
+can see intermediate states, and code that talks to a server by itself is not covered. Details are in `AGENTS.md`.
+
 ## Server deployment (Docker)
 
 On push to `main`, `.github/workflows/deploy.yml` checks the code and sends a Git bundle

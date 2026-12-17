@@ -11,6 +11,8 @@ from contextlib import contextmanager
 from agent import layout
 from agent.debug_log import log_event, log_exception
 from tools import mcp, rag, subagent
+from tools.mcp import changeset
+from tools.mcp.results import tool_data
 from tools.web import search as WebSearch
 from tools.app import settings_tool as appSettings
 from tools.chat import approval as approval
@@ -130,6 +132,10 @@ def execute_tool_uncaught(request: ToolRequest, settings: ToolSettings) -> str:
             return 'toolError: "fileEditor request is missing file_edit."'
         result = fileEditor.execute(request.file_edit, settings.file_editor)
         return format_file_editor_result(result)
+    if request.name == "changeSet":
+        if request.change_set_request is None:
+            return 'toolError: "changeSet request is missing change_set_request."'
+        return changeset.format_result(changeset.execute(request.change_set_request, settings.mcp))
     if request.name == "mcp":
         if request.mcp_request is None:
             return 'toolError: "mcp request is missing mcp_request."'
@@ -241,20 +247,7 @@ def execute_raw_data_tool(request: ToolRequest, settings: ToolSettings) -> tuple
         if item.action == "listTools":
             return mcp.list_tools(item.server, settings.mcp, raw=True)["response"], []
         result = mcp.call_tool(item.server, item.tool, item.arguments, settings.mcp, raw=True)
-        response = result["response"]
-        payload = response.get("result", {})
-        if response.get("error") or payload.get("isError"):
-            raise ValueError("MCP error: " + json.dumps(response.get("error") or payload, ensure_ascii=False)[:4000])
-        if "structuredContent" in payload:
-            return payload["structuredContent"], result["files"]
-        content = payload.get("content", [])
-        if len(content) == 1 and content[0].get("type") == "text":
-            text = content[0].get("text", "")
-            try:
-                return json.loads(text), result["files"]
-            except json.JSONDecodeError:
-                return text, result["files"]
-        return payload, result["files"]
+        return tool_data(result["response"]), result["files"]
     if request.name == "webSearch":
         return WebSearch.search(request.query, settings.web_search), []
     if request.name == "rag" and request.rag_request and request.rag_request.action == "search":

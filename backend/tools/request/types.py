@@ -16,6 +16,7 @@ from tools.files.editor import FileEditRequest
 from tools.files.reader import FileReadRequest
 from tools.app.history import HistoryRequest
 from tools.mcp import McpRequest
+from tools.mcp.changeset import ChangeSetRequest
 from tools.app.models import ModelRequest
 from tools.chat.plan import PlanRequest
 from tools.chat.todo import TodoRequest
@@ -38,6 +39,7 @@ SYSTEM_TOOL_NAMES = {
     "fileReader",
     "fileEditor",
     "mcp",
+    "changeSet",
     "history",
     "automation",
     "settings",
@@ -64,6 +66,7 @@ class ToolRequest:
     file_read: FileReadRequest | None = None
     file_edit: FileEditRequest | None = None
     mcp_request: McpRequest | None = None
+    change_set_request: ChangeSetRequest | None = None
     history_request: HistoryRequest | None = None
     automation_request: AutomationRequest | None = None
     settings_request: SettingsRequest | None = None

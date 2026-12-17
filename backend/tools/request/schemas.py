@@ -200,3 +200,44 @@ def mcp_tool() -> dict[str, Any]:
         },
         required=["action"],
     )
+
+
+def change_set_tool() -> dict[str, Any]:
+    call = {
+        "server": {"type": "string", "description": "Configured MCP server; defaults to the top-level server."},
+        "tool": {"type": "string"},
+        "arguments": {"type": "object"},
+    }
+    check = {
+        **call,
+        "expect": {"type": "object", "description": "Dot path into the check's result -> value it must have after the change, e.g. {\"item.price\": 3000}. Also {\"$exists\": true} or {\"$contains\": x}."},
+        "expectError": {"type": "string", "description": "Instead of expect, for deletions: text the check's error must contain after the change."},
+    }
+    step = {
+        "type": "object",
+        "properties": {
+            "id": {"type": "string", "description": "Name used in references; defaults to s1, s2, ..."},
+            "do": {"type": "object", "properties": call, "description": "The write."},
+            "check": {"type": "object", "properties": check, "description": "A read-only call that proves the write happened."},
+            "undo": {"type": "object", "properties": call, "description": "The call that reverses the write."},
+            "irreversible": {"type": "boolean", "description": "No undo exists (sending, purging). Only allowed as the last step."},
+        },
+        "required": ["do", "check"],
+    }
+    return function_tool(
+        name="changeSet",
+        description=(
+            "Make MCP writes with verification and undo. Steps run in order; each check runs right after its do, and when a "
+            "check fails the earlier steps are undone in reverse order. Put writes that depend on each other in one call. "
+            "Look up the exact tool names and arguments first (mcp listTools) and read the current data. References are "
+            "whole strings: \"$s1.result.item.id\" is what step s1's do returned, \"$s1.before.item.price\" is what its "
+            "check returned before the change (use it in undo to restore old values). The expectation must be false before "
+            "the change and true after it. An irreversible step needs the user's agreement first (approval tool)."
+        ),
+        properties={
+            "goal": {"type": "string", "description": "One line: what this change achieves."},
+            "server": {"type": "string", "description": "Default MCP server for all calls."},
+            "steps": {"type": "array", "items": step},
+        },
+        required=["steps"],
+    )

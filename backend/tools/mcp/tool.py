@@ -9,6 +9,7 @@ from agent.debug_log import log_event, log_exception
 from tools.settings import McpSettings
 from tools.mcp.files import prepare_mcp_arguments
 from tools.mcp.config import load_config, require_server
+from tools.mcp.guard import direct_write_message, is_read_only
 from tools.mcp.sessions import run_session
 from tools.mcp.images import extract_image_artifacts, redact_image_payloads
 from tools.mcp.paths import trim_json
@@ -79,6 +80,9 @@ def call_tool(server_name: str, tool_name: str, arguments: dict[str, Any], setti
     if not tool_name.strip():
         raise ValueError("mcp callTool requires tool.")
     server = require_server(server_name, settings)
+    # The one place every call passes (the mcp tool, parameterSave, python's call_mcp, automation): guard writes here.
+    if settings.guard_writes and not is_read_only(server_name, tool_name, settings):
+        raise ValueError(direct_write_message(server_name, tool_name))
     from tools.code import parameters as parameterSave
 
     arguments = parameterSave.to_wire(parameterSave.resolve_references(arguments))

@@ -152,6 +152,15 @@ rebuild the RAG index so the new content is searchable.
 - `mcp`: lists/calls configured stdio or Streamable HTTP MCP servers. Runtime callers
   cannot supply arbitrary server commands. Uploaded files can be converted to base64
   for supported MCP arguments, and returned images become local artifacts.
+- `changeSet` (offered with `mcp` while `change_set.enabled`, the default): MCP writes as steps of `do`, `check` and `undo`
+  (`tools/mcp/changeset/`). Each check runs right after its write and must be false before it and true after; on failure the
+  earlier steps are undone newest first and each undo is verified. It is compensation, not a transaction: other readers see
+  the steps, checks cover only what `expect` names, and a backend that dies mid-call leaves the steps applied with no record.
+  Nothing extra is written to disk; the tool result in the conversation is the record. While it is on, `tools/mcp/tool.call_tool`
+  refuses direct writes, so the mcp tool, parameterSave, python's `call_mcp` and `automation` `mcp` are all covered (scheduled
+  MCP automations the user saved are not). `tools/mcp/guard.py` decides read or write from the tool's name, overruled by
+  `change_set.read_only_tools` / `write_tools`; unknown means write. Code in `python`/`shell` that reaches a server by HTTP
+  itself is outside this guard. Only the System settings page changes it, not the settings tool.
 - `history`: lists, searches, and reads saved conversation JSON.
 - `automation`: creates/updates scheduled reminder, LLM, Python, or MCP work.
 - `settings`: lets an enabled automation-capable agent update application settings.

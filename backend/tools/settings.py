@@ -148,6 +148,10 @@ class McpSettings:
     config_path: str = "data/mcp/servers.json"
     timeout_seconds: float = 20.0
     max_output_chars: int = 20_000
+    # changeSet (read from the app settings by the graph each turn): writes are refused unless they go through it.
+    guard_writes: bool = False
+    read_only_tools: tuple[str, ...] = ()
+    write_tools: tuple[str, ...] = ()
 
     @property
     def can_model_call(self) -> bool:
@@ -214,6 +218,8 @@ class ToolSettings:
             return False
         if not security.tool_allowed(tool, self.security_level):
             return False
+        if tool == "changeSet":
+            return self.mcp.guard_writes and self.mcp.can_model_call and self.allows("mcp")
         if tool in {"nativeWebSearch", "webFetch"}:
             return ("search" if tool == "nativeWebSearch" else "fetch") in self.native_tools
         if tool in {"approval", "agent", "todo", "memory"}:
@@ -251,6 +257,8 @@ class ToolSettings:
             available.append("fileEditor")
         if self.mcp.can_model_call and self.allows("mcp"):
             available.append("mcp")
+        if self.allows("changeSet"):
+            available.append("changeSet")
         if self.history.can_model_call and self.allows("history"):
             available.append("history")
         if self.automation.can_model_call and self.allows("automation"):

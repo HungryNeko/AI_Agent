@@ -146,6 +146,20 @@ def saved_rag_search_options() -> dict[str, Any]:
     }
 
 
+def saved_change_set_options() -> dict[str, Any]:
+    """changeSet is read on the server each turn: neither the client's state nor the model can switch it off."""
+
+    try:
+        saved = load_app_settings()["change_set"]
+    except (OSError, ValueError, KeyError):
+        return {"guard_writes": True}  # unreadable settings must not remove the guard
+    return {
+        "guard_writes": saved["enabled"],
+        "read_only_tools": tuple(saved["read_only_tools"]),
+        "write_tools": tuple(saved["write_tools"]),
+    }
+
+
 def first_state(state: ChatState) -> dict[str, Any]:
     """Initialize backend-only settings and the fixed first system prompt."""
 
@@ -183,6 +197,7 @@ def first_state(state: ChatState) -> dict[str, Any]:
     conversation_id = state.get("conversation_id") or uuid4().hex
     settings = replace(
         settings,
+        mcp=replace(settings.mcp, **saved_change_set_options()),
         conversation_id=conversation_id,
         owner_conversation_id=str(state.get("owner_conversation_id") or conversation_id),
         memory_writable=not state.get("memory_readonly"),
@@ -938,6 +953,8 @@ def tool_call_key(request: ToolRequest) -> str:
     if request.name == "mcp" and request.mcp_request:
         mcp_request = request.mcp_request
         return f"{request.name}:{mcp_request.action}:{mcp_request.server}:{mcp_request.tool}:{mcp_request.arguments}"
+    if request.name == "changeSet" and request.change_set_request:
+        return f"{request.name}:{request.change_set_request.steps}"
     if request.name == "question" and request.question_request:
         item = request.question_request
         return f"{request.name}:{item.question}:{item.options}:{item.multiple}"
@@ -978,6 +995,12 @@ def describe_file_edit_target(request: ToolRequest) -> str:
     return f"{edit.action} {edit.path}".strip()
 
 
+def describe_change_set(request: ToolRequest) -> str:
+    item = request.change_set_request
+    writes = ", ".join(f"{step.do.server}.{step.do.tool}" for step in item.steps)
+    return f"{item.goal} [{writes}]".strip()
+
+
 def describe_mcp_target(request: ToolRequest) -> str:
     if not request.mcp_request:
         return "missing mcp_request"
@@ -1009,6 +1032,8 @@ def describe_tool_call_target(request: ToolRequest) -> str:
         return describe_file_edit_target(request)
     if request.name == "mcp":
         return describe_mcp_target(request)
+    if request.name == "changeSet" and request.change_set_request:
+        return describe_change_set(request)
     if request.name == "question" and request.question_request:
         return request.question_request.question
     if request.name == "approval" and request.approval_request:
@@ -1056,6 +1081,8 @@ def is_high_risk_tool_request(request: ToolRequest) -> bool:
         return True
     if request.name == "mcp" and request.mcp_request:
         return request.mcp_request.action == "callTool"
+    if request.name == "changeSet":
+        return True
     if request.name == "automation" and request.automation_request:
         return request.automation_request.action in {"script", "mcp", "configureMcp"}
     if request.name == "settings" and request.settings_request:
@@ -1189,6 +1216,8 @@ def describe_tool_request(request: ToolRequest) -> AgentEvent:
         }
     if request.name == "agent" and request.subagent_request:
         return {"type": "tool_call", "tool": request.name, "text": f"agent: {describe_agent_request(request)}"}
+    if request.name == "changeSet" and request.change_set_request:
+        return {"type": "tool_call", "tool": request.name, "text": f"changeSet: {describe_change_set(request)}"}
     return {
         "type": "tool_call",
         "tool": request.name,

@@ -27,6 +27,11 @@
     "conversation_mode": "agent",
     "max_tool_rounds": 20
   },
+  "change_set": {
+    "enabled": true,
+    "read_only_tools": [],
+    "write_tools": []
+  },
   "rag_ingestion": {
     "split_mode": "simple",
     "model": ""

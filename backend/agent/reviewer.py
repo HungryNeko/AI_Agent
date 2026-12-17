@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from agent.llm import complete_chat_once
@@ -71,6 +71,15 @@ def parse_review_decision(text: str) -> ReviewDecision:
 
 
 def describe_request(request: ToolRequest) -> dict[str, Any]:
+    if request.name == "changeSet" and request.change_set_request:
+        item = request.change_set_request
+        return {
+            "goal": item.goal,
+            "steps": [
+                {"do": asdict(step.do), "undo": asdict(step.undo) if step.undo else None, "irreversible": step.irreversible}
+                for step in item.steps
+            ],
+        }
     if request.name == "rag" and request.rag_request:
         item = request.rag_request
         return {

@@ -22,7 +22,10 @@ def execute(request: SettingsRequest) -> str:
     if request.action == "read":
         return json.dumps({"status": "ok", "settings": load_app_settings()}, ensure_ascii=False, indent=2)
     if request.action == "update":
+        if "change_set" in request.patch:
+            raise ValueError("changeSet protects against your own writes, so only the user can change it (System settings).")
         return json.dumps({"status": "saved", "settings": patch_app_settings(request.patch)}, ensure_ascii=False, indent=2)
     if request.action == "replace":
-        return json.dumps({"status": "saved", "settings": save_app_settings(request.settings)}, ensure_ascii=False, indent=2)
+        kept = {**request.settings, "change_set": load_app_settings()["change_set"]}
+        return json.dumps({"status": "saved", "settings": save_app_settings(kept)}, ensure_ascii=False, indent=2)
     raise ValueError(f"unknown settings action: {request.action}")

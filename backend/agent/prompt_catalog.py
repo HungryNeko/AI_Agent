@@ -56,6 +56,7 @@ def full_tool_settings(mode: str):
         automation_mode="auto",
         conversation_mode=mode,
     )
+    settings = replace(settings, mcp=replace(settings.mcp, guard_writes=True))
     return replace(settings, native_tools=("search", "fetch"), security_level="L3")
 
 

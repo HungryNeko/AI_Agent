@@ -13,7 +13,8 @@ from tools.settings import ToolSettings
 from tools.request.types import SYSTEM_TOOL_NAMES, ToolRequest
 from tools.request.parse import parse_approval_request, parse_automation_request, parse_create_tool_request, parse_file_edit, parse_file_read, parse_history_request, parse_mcp_request, parse_model_request, parse_parameter_request, parse_plan_request, parse_question_request, parse_rag_request, parse_settings_request, parse_subagent_request
 from tools.request.args import optional_int, require_string
-from tools.request.schemas import shell_tool, curl_tool, file_editor_tool, file_reader_tool, mcp_tool, native_web_tool, python_tool, query_tool, rag_tool
+from tools.mcp.changeset import parse_change_set
+from tools.request.schemas import change_set_tool, shell_tool, curl_tool, file_editor_tool, file_reader_tool, mcp_tool, native_web_tool, python_tool, query_tool, rag_tool
 from tools.request.schemas_app import agent_tool, approval_tool, automation_tool, create_tool, history_tool, memory_tool, model_tool, parameter_tool, plan_tool, question_tool, settings_tool, todo_tool
 
 
@@ -46,6 +47,8 @@ def build_openai_tools(settings: ToolSettings) -> list[dict[str, Any]]:
         tools.append(file_editor_tool(read_only=settings.conversation_mode != "agent"))
     if settings.mcp.can_model_call and settings.allows("mcp"):
         tools.append(mcp_tool())
+    if settings.allows("changeSet"):
+        tools.append(change_set_tool())
     if settings.history.can_model_call and settings.allows("history"):
         tools.append(history_tool())
     if settings.automation.can_model_call and settings.allows("automation"):
@@ -167,6 +170,8 @@ def parse_one_tool_call(raw_tool_call: object, settings: ToolSettings) -> ToolRe
         return ToolRequest(id=call_id, name="fileEditor", file_edit=file_edit)
     if name == "mcp":
         return ToolRequest(id=call_id, name="mcp", mcp_request=parse_mcp_request(parsed_arguments))
+    if name == "changeSet":
+        return ToolRequest(id=call_id, name="changeSet", change_set_request=parse_change_set(parsed_arguments))
     if name == "history":
         return ToolRequest(id=call_id, name="history", history_request=parse_history_request(parsed_arguments))
     if name == "automation":

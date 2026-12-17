@@ -64,6 +64,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "default_method": "hybrid",
         "require_citations": True,
     },
+    # changeSet: MCP writes must go through steps that are checked and undone on failure (tools/mcp/changeset).
+    # The two lists are patterns like "server.tool" or "server.*" that overrule the guess made from a tool's name.
+    # The settings tool cannot change this section; the System settings page can.
+    "change_set": {"enabled": True, "read_only_tools": [], "write_tools": []},
     # Changed only through set_security_level (the UI slider); never by the settings tool or API.
     "security": {"level": DEFAULT_LEVEL},
 }
@@ -179,6 +183,14 @@ def normalize_app_settings(raw: dict[str, Any]) -> dict[str, Any]:
         chat["max_tool_rounds"] = DEFAULT_SETTINGS["chat"]["max_tool_rounds"]
     if chat["max_tool_rounds"] < -1:
         chat["max_tool_rounds"] = -1
+
+    change_set = settings.get("change_set")
+    change_set = change_set if isinstance(change_set, dict) else {}
+    settings["change_set"] = {"enabled": change_set.get("enabled", True) is not False}
+    for key in ("read_only_tools", "write_tools"):
+        patterns = change_set.get(key)
+        patterns = patterns if isinstance(patterns, list) else []
+        settings["change_set"][key] = [str(item).strip() for item in patterns if str(item).strip()]
 
     security = settings.get("security")
     level = str((security or {}).get("level") if isinstance(security, dict) else "").strip().upper()
