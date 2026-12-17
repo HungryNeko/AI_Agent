@@ -1,0 +1,29 @@
+# The self-hosted search the agent uses (see docker-compose.yml). Everything not listed here is SearXNG's default.
+use_default_settings: true
+
+general:
+  instance_name: ai-agent search
+
+server:
+  # Only the backend can reach this instance, so there is nobody to rate limit.
+  limiter: false
+  image_proxy: false
+
+search:
+  safe_search: 1
+  formats:
+    - html
+    - json  # the backend asks for JSON; SearXNG answers 403 without this
+
+outgoing:
+  request_timeout: 5.0
+  max_request_timeout: 8.0
+
+# SearXNG leaves these off by default. They answer from mainland China, where several of the default engines do not.
+engines:
+  - name: bing
+    disabled: false
+  - name: baidu
+    disabled: false
+  - name: 360search
+    disabled: false

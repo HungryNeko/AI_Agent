@@ -52,7 +52,7 @@ def validate_tools(request: ChangeSetRequest, settings: McpSettings) -> None:
         if not is_read_only(step.check.server, step.check.tool, settings):
             raise ValueError(
                 f"step {step.id}: {step.check.server}.{step.check.tool} is not a known read-only tool, so it cannot be a "
-                "check. The user can add it to change_set.read_only_tools (System settings)."
+                "check. The user can add it to change_set.read_only_tools (Settings page)."
             )
 
 

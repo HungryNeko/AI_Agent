@@ -192,8 +192,15 @@ jobs:
             return 1
           }
 
+          # Informational only: whether search is up and which engines answer from this server.
+          report_search() {
+            sleep 8
+            docker compose -f docker-compose.yml exec -T ai-agent-backend python -c "from agent import search_service as s; state = s.status(); print('search service:', state); print('search probe:', s.probe() if state['running'] else 'skipped')" </dev/null || echo "search report failed"
+          }
+
           wait_backend
           wait_gateway
+          report_search
           REMOTE_VERIFY
           )"
           payload="$(printf '%s\n' "$REMOTE_SCRIPT" | base64 -w0)"

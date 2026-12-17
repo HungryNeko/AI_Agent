@@ -30,11 +30,40 @@ services:
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
       ALIYUN_1875083326719091_API_KEY: ${ALIYUN_1875083326719091_API_KEY:-}
       RENT_MCP_TOKEN: ${RENT_MCP_TOKEN:-}
+      SEARXNG_QUERY_URL: http://ai-agent-search:8080/search?q=<query>&format=json
+      AI_AGENT_SEARCH_CONTROL_DIR: /app/search-control
     volumes:
       - ./docker-data/local-data:/app/local-data
       - ./docker-data/runtime:/app/backend/runtime
+      - ./docker-data/search-control:/app/search-control
     networks:
       - lease-ai-net
+      - search-net
+
+  # Self-hosted web search (SearXNG). Its program only runs while the Settings page has it switched on. It shares a
+  # network with the backend alone, so it cannot reach the other stacks, and it publishes no port.
+  ai-agent-search:
+    image: ${SEARXNG_IMAGE:-searxng/searxng:2026.12.16-8394d4f5b}
+    restart: unless-stopped
+    init: true
+    user: "977:977"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    entrypoint: ["/usr/local/searxng/.venv/bin/python", "/etc/searxng/supervisor.py"]
+    environment:
+      FORCE_OWNERSHIP: "false"
+    volumes:
+      - ./docker/searxng:/etc/searxng:ro
+      - ./docker-data/search-control:/control:ro
+    tmpfs:
+      - /var/cache/searxng:mode=1777
+    logging:
+      driver: json-file
+      options:
+        max-size: "2m"
+        max-file: "2"
+    networks:
+      - search-net
 
   ai-agent-frontend:
     build:
@@ -54,3 +83,4 @@ networks:
   lease-ai-net:
     external: true
     name: lease-ai-net
+  search-net:

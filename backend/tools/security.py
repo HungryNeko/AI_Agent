@@ -62,6 +62,7 @@ EDITOR_PROTECTED = (
     "backend/scripts/",
     "backend/pyproject.toml",
     "data/settings",
+    "search-control/",
     "data/api_configs",
     "data/mcp/",
     "data/instruction.md",

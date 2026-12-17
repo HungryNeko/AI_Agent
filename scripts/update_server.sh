@@ -45,7 +45,11 @@ sh scripts/migrate_from_lease.sh
 
 mkdir -p \
   "$APP_DIR/docker-data/local-data/mcp" \
-  "$APP_DIR/docker-data/runtime"
+  "$APP_DIR/docker-data/runtime" \
+  "$APP_DIR/docker-data/search-control"
+
+# The search container runs as its own user and reads its configuration straight from the checkout.
+chmod -R a+rX "$APP_DIR/docker/searxng"
 
 # Rescue files an older image kept only inside the container (they were lost on
 # every rebuild). Runs before the rebuild; never overwrites existing data.
@@ -59,6 +63,12 @@ if [ -n "$backend_container" ]; then
 fi
 
 echo "Building and updating Docker containers..."
-docker compose -f "$COMPOSE_FILE" up -d --build --remove-orphans
+docker compose -f "$COMPOSE_FILE" up -d --build --remove-orphans ai-agent-backend ai-agent-frontend
+
+# Search is an extra: if its image cannot be pulled, the agent is still deployed and searches elsewhere.
+# Recreated each time, because a change to the mounted files alone would not restart it.
+if ! timeout 600 docker compose -f "$COMPOSE_FILE" up -d --force-recreate ai-agent-search; then
+  echo "WARNING: the SearXNG container did not start; web search uses the other providers." >&2
+fi
 
 echo "Deploy update complete."

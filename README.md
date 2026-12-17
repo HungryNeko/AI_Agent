@@ -108,8 +108,16 @@ docker compose -f docker-compose.local.yml down
 
 On by default: a model can call read-only MCP tools directly, but writes must go through `changeSet`, where every step
 has a check and an undo. A failed check undoes the earlier steps in reverse order, and the result says what is left if an
-undo fails. Turn it off, or name extra read-only tools, under System settings. It is not a database transaction: others
+undo fails. Turn it off, or name extra read-only tools, on the Settings page. It is not a database transaction: others
 can see intermediate states, and code that talks to a server by itself is not covered. Details are in `AGENTS.md`.
+
+## Self-hosted search (SearXNG)
+
+Both Docker stacks include a SearXNG instance that needs no API key and publishes no port. Pick it under Settings → Web
+search; “Test search” shows which engines answer from your server. Switching the service off there stops its program,
+so it neither listens nor goes online. It is on by default. Engines are set in `docker/searxng/settings.yml`; another
+image (for example from a mirror) can be named with `SEARXNG_IMAGE`. If the image cannot be pulled, the rest of the
+deployment still goes through and search uses the other providers.
 
 ## Server deployment (Docker)
 

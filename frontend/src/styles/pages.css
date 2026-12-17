@@ -1,4 +1,4 @@
-/* Data, Models, Automation, MCP, Tools and System pages. */
+/* Data, Models, Automation, MCP, Tools and Settings pages. */
 
 /* ---------- lists on the left of a page ---------- */
 .fileList {
@@ -660,7 +660,7 @@
   line-height: 1.4;
 }
 
-/* ---------- System settings ---------- */
+/* ---------- Settings page ---------- */
 .settingRows {
   display: grid;
 }
@@ -692,6 +692,62 @@
 }
 
 .settingText span {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.settingSection {
+  display: grid;
+  gap: 6px;
+  margin-top: 22px;
+  scroll-margin-top: 12px;
+}
+
+.settingSection > h3 {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--text-2);
+}
+
+.settingSection .settingRows {
+  gap: 0;
+}
+
+.settingSection .settingRows > .field,
+.settingSection .settingRows > .checkRow,
+.settingSection .settingRows > .settingGrid,
+.settingSection .settingRows > .notice {
+  margin: 0 0 12px;
+}
+
+.settingSection .settingRows > :first-child.settingGrid {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.settingSection .settingRows > .checkRow {
+  align-items: center;
+}
+
+.settingRow select {
+  width: auto;
+  min-width: 200px;
+  max-width: 100%;
+}
+
+.settingRow input.settingNumber {
+  width: 110px;
+}
+
+.settingStatus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: -6px 0 12px;
   color: var(--text-3);
   font-size: 12px;
   line-height: 1.45;

@@ -45,5 +45,5 @@ def direct_write_message(server: str, tool: str) -> str:
     return (
         f"MCP tool {server}.{tool} is treated as a write, so it cannot be called directly. Call changeSet with a do, "
         "check and undo step for it. If it only reads, the user can add it to change_set.read_only_tools "
-        "(System settings)."
+        "(Settings page)."
     )

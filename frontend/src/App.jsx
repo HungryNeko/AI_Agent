@@ -114,7 +114,6 @@ const TEXT = {
   stop: ["\u505c\u6b62", "Stop"],
   uploadFile: ["批量上传文件", "Upload files"],
   uploadImage: ["批量上传图片", "Upload images"],
-  system: ["系统", "System"],
 };
 
 function App() {
@@ -129,6 +128,11 @@ function App() {
   const settingsSaveTimerRef = useRef(null);
   const label = useLabel(language);
   const text = useText(language);
+
+  function openSettings(section) {
+    setTab("system");
+    if (section) window.setTimeout(() => document.getElementById(`settings-${section}`)?.scrollIntoView({ block: "start" }), 0);
+  }
 
   useEffect(() => {
     setVisited((current) => (current[tab] ? current : { ...current, [tab]: true }));
@@ -207,11 +211,11 @@ function App() {
         <nav className="tabs" aria-label="Main views">
           <TabButton active={tab === "chat"} onClick={() => setTab("chat")} icon={<Send size={16} />} label={label("chat")} />
           <TabButton active={tab === "data"} onClick={() => setTab("data")} icon={<Database size={16} />} label={label("data")} />
-          <TabButton active={tab === "config"} onClick={() => setTab("config")} icon={<Settings size={16} />} label={label("config")} />
+          <TabButton active={tab === "config"} onClick={() => setTab("config")} icon={<Brain size={16} />} label={label("config")} />
           <TabButton active={tab === "automation"} onClick={() => setTab("automation")} icon={<RefreshCw size={16} />} label={label("automation")} />
           <TabButton active={tab === "mcp"} onClick={() => setTab("mcp")} icon={<Plug size={16} />} label={label("mcp")} />
           <TabButton active={tab === "tools"} onClick={() => setTab("tools")} icon={<Wrench size={16} />} label={label("tools")} />
-          <TabButton active={tab === "system"} onClick={() => setTab("system")} icon={<Sun size={16} />} label={label("system")} />
+          <TabButton active={tab === "system"} onClick={() => setTab("system")} icon={<Settings size={16} />} label={label("settings")} />
         </nav>
       </header>
 
@@ -225,6 +229,7 @@ function App() {
           text={text}
           onSettingsChanged={reloadSettings}
           onModelsChanged={reloadModels}
+          onOpenSettings={openSettings}
         />
       </TabPane>
       <TabPane id="data" tab={tab} visited={visited}><DataView text={text} models={models} /></TabPane>
@@ -232,7 +237,7 @@ function App() {
       <TabPane id="automation" tab={tab} visited={visited}><AutomationView options={options} setOptions={setOptions} text={text} /></TabPane>
       <TabPane id="mcp" tab={tab} visited={visited}><McpView text={text} /></TabPane>
       <TabPane id="tools" tab={tab} visited={visited}><CustomToolsView text={text} /></TabPane>
-      <TabPane id="system" tab={tab} visited={visited}><SystemView theme={theme} setTheme={setTheme} language={language} setLanguage={setLanguage} text={text} /></TabPane>
+      <TabPane id="system" tab={tab} visited={visited}><SettingsView theme={theme} setTheme={setTheme} language={language} setLanguage={setLanguage} options={options} setOptions={setOptions} models={models} text={text} /></TabPane>
     </main>
   );
 }
@@ -257,7 +262,7 @@ function TabButton({ active, onClick, icon, label }) {
   );
 }
 
-function ChatView({ models, nativeWebProviders = [], options, setOptions, label, text, onSettingsChanged, onModelsChanged }) {
+function ChatView({ models, nativeWebProviders = [], options, setOptions, label, text, onSettingsChanged, onModelsChanged, onOpenSettings }) {
   const [message, setMessage] = useState("");
   const [attachments, setAttachments] = useState([]);
   const [events, setEvents] = useState([]);
@@ -1221,7 +1226,7 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
                   tone={normalizeWebMode(options.web_search_mode) === "off" ? "" : "on"}
                   width={330}
                 >
-                  <WebAccessControl options={options} update={updateOption} nativeReady={nativeReady} text={text} />
+                  {({ close }) => <WebAccessControl options={options} update={updateOption} nativeReady={nativeReady} text={text} onOpenSettings={() => { close(); onOpenSettings("search"); }} />}
                 </PopPill>
                 <PopPill
                   icon={<ShieldCheck size={14} />}
@@ -1232,9 +1237,7 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
                 >
                   <SecurityControl security={security} error={securityError} onChange={changeSecurity} text={text} />
                 </PopPill>
-                <PopPill iconOnly icon={<SlidersHorizontal size={15} />} title={text("更多设置", "More settings")} width={460}>
-                  <MoreSettings options={options} update={updateOption} text={text} clearState={newConversation} />
-                </PopPill>
+                <Pill icon={<SlidersHorizontal size={15} />} title={text("全部设置", "All settings")} onClick={() => onOpenSettings("chat")} />
               </div>
               <div className="composerGroup right">
                 {busy && <span className="busyTag" title={text("本轮已运行", "Running for")}><span className="spinner" />{formatElapsed(elapsed)}</span>}
@@ -1249,22 +1252,10 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
                   <div className="popBody">
                     <SubagentPanel agents={subagents} tasks={agentTasks} conversationId={conversationId} onCancel={cancelSubagent} text={text} />
                     <div className="popSection">
-                    <div className="formGrid">
-                      <label className="field">
-                        <span>{text("子代理模型", "Sub-agent model")}</span>
-                        <select value={options.subagent_model || ""} onChange={(event) => updateOption("subagent_model", event.target.value)}>
-                          <option value="">{text("跟随主模型", "Same as main")}</option>
-                          {models.map((model) => <option key={model.value} value={model.value}>{model.label}</option>)}
-                        </select>
-                      </label>
-                    </div>
-                    <StepSlider
-                      title={text("子代理思考强度", "Sub-agent thinking")}
-                      steps={reasoningSteps(text)}
-                      value={options.subagent_reasoning_effort || "default"}
-                      onChange={(value) => updateOption("subagent_reasoning_effort", value)}
-                    />
-                    <p className="popFoot">{text("派发任务时，Agent 也可以按难度自己为每个任务选模型。", "When spawning, the agent can also pick a model per task by difficulty.")}</p>
+                      <button className="quietButton" type="button" onClick={() => onOpenSettings("agents")}>
+                        <SlidersHorizontal size={14} />
+                        <span>{text("子代理模型与思考强度", "Sub-agent model and thinking")}</span>
+                      </button>
                     </div>
                   </div>
                 </PopPill>
@@ -1366,7 +1357,7 @@ function securitySteps(text) {
   ];
 }
 
-function WebAccessControl({ options, update, nativeReady, text }) {
+function WebAccessControl({ options, update, nativeReady, text, onOpenSettings }) {
   const mode = normalizeWebMode(options.web_search_mode);
   const steps = WEB_MODES.map((value) => ({
     value,
@@ -1386,10 +1377,10 @@ function WebAccessControl({ options, update, nativeReady, text }) {
           {text("当前模型的供应商还没有配置原生联网搜索：请到「模型」页，在该供应商下选择“原生联网搜索”。", "This model's provider has no native web search configured: choose one under that provider on the Models page.")}
         </p>
       )}
-      <div className="formGrid">
-        <SelectField label={text("搜索引擎", "Search engine")} value={options.web_search_provider} onChange={(value) => update("web_search_provider", value)} values={choices("searchEngine", text)} />
-        <SelectField label={text("失败自动切换", "Fallback")} value={String(options.web_search_auto_switch)} onChange={(value) => update("web_search_auto_switch", value === "true")} values={choices("onOff", text)} />
-      </div>
+      <button className="quietButton" type="button" onClick={onOpenSettings}>
+        <SlidersHorizontal size={14} />
+        <span>{text("搜索引擎与搜索服务设置", "Search engine and service settings")}</span>
+      </button>
     </div>
   );
 }
@@ -1404,54 +1395,6 @@ function SecurityControl({ security, error, onChange, text }) {
       {l2 && !l2.available && <p className="notice warn">{text("L2 当前不可用：", "L2 is unavailable here: ")}{l2.reason}</p>}
       {error && error !== l2?.reason && <p className="notice error">{error}</p>}
       <p className="popFoot">{text("随时可调，立即生效（包括正在运行的回合）。只能在这里修改，模型和后端代码都改不了。", "Changes apply at once, mid-turn included. Only this slider can change it - not the model, not agent code.")}</p>
-    </div>
-  );
-}
-
-function MoreSettings({ options, update, text, clearState }) {
-  return (
-    <div className="popBody">
-      <StepSlider
-        title={text("提问强度", "Clarification")}
-        steps={[
-          { value: "off", label: text("跳过", "Skip") },
-          { value: "light", label: text("轻度", "Light") },
-          { value: "heavy", label: text("重度", "Heavy") },
-        ]}
-        value={options.question_mode}
-        onChange={(value) => update("question_mode", value)}
-      />
-      <div className="formGrid three">
-        <SelectField label="RAG" value={options.rag_mode} onChange={(value) => update("rag_mode", value)} values={choices("rag", text)} />
-        <SelectField label="HTTP" value={options.curl_mode} onChange={(value) => update("curl_mode", value)} values={choices("switch", text)} />
-        <SelectField label="Python" value={options.python_mode} onChange={(value) => update("python_mode", value)} values={choices("switch", text)} />
-        <SelectField label={text("文件阅读", "File reader")} value={options.file_reader_mode} onChange={(value) => update("file_reader_mode", value)} values={choices("switch", text)} />
-        <SelectField label={text("文件编辑", "File editor")} value={options.file_editor_mode} onChange={(value) => update("file_editor_mode", value)} values={choices("switch", text)} />
-        <SelectField label={text("编辑批准", "Edit approval")} value={options.file_editor_approval} onChange={(value) => update("file_editor_approval", value)} values={choices("approval", text)} />
-        <SelectField label="MCP" value={options.mcp_mode} onChange={(value) => update("mcp_mode", value)} values={choices("switch", text)} />
-        <SelectField label={text("历史", "History")} value={options.history_mode} onChange={(value) => update("history_mode", value)} values={choices("switch", text)} />
-        <SelectField label={text("自动化", "Automation")} value={options.automation_mode} onChange={(value) => update("automation_mode", value)} values={choices("switch", text)} />
-        <label className="field">
-          <span>{text("工具轮次", "Tool rounds")}</span>
-          <input type="number" min="-1" value={options.max_tool_rounds} onChange={(event) => update("max_tool_rounds", Number(event.target.value))} />
-        </label>
-      </div>
-      <small className="muted">{text("工具轮次：-1 = 无限制，0 = 禁用工具", "Tool rounds: -1 = unlimited, 0 = tools disabled")}</small>
-      <div className="checkRow">
-        <label className="checkLine"><input type="checkbox" checked={options.rag_include_memory} onChange={(event) => update("rag_include_memory", event.target.checked)} /><span>{text("记忆", "Memory")}</span></label>
-        <label className="checkLine"><input type="checkbox" checked={options.rag_include_skills} onChange={(event) => update("rag_include_skills", event.target.checked)} /><span>{text("技能", "Skills")}</span></label>
-        <label className="checkLine"><input type="checkbox" checked={options.rag_include_knowledge} onChange={(event) => update("rag_include_knowledge", event.target.checked)} /><span>{text("知识", "Knowledge")}</span></label>
-        <label className="checkLine" title={text("每轮结束后让模型判断是否有值得记住的内容", "After each turn a model decides whether something is worth remembering")}><input type="checkbox" checked={options.memory_auto !== false} onChange={(event) => update("memory_auto", event.target.checked)} /><span>{text("自动记忆", "Auto memory")}</span></label>
-        <label className="checkLine"><input type="checkbox" checked={Boolean(options.developer_mode)} onChange={(event) => update("developer_mode", event.target.checked)} /><span>{text("开发者模式", "Developer mode")}</span></label>
-      </div>
-      <label className="field">
-        <span>{text("额外提示", "Extra prompt")}</span>
-        <textarea className="smallTextArea" value={options.system_prompt || ""} onChange={(event) => update("system_prompt", event.target.value)} placeholder={text("仅当前对话追加到首个 system prompt", "Append only to the first system prompt in this chat")} />
-      </label>
-      <button className="quietButton" type="button" onClick={clearState}>
-        <RefreshCw size={14} />
-        <span>{text("重置对话", "Reset conversation")}</span>
-      </button>
     </div>
   );
 }
@@ -1490,7 +1433,6 @@ function approvalModes(text) {
 const CHOICES = {
   switch: [["off", "关闭", "Off"], ["auto", "自动", "Auto"]],
   rag: [["off", "关闭", "Off"], ["on", "开启", "On"], ["auto", "自动", "Auto"]],
-  onOff: [["true", "开启", "On"], ["false", "关闭", "Off"]],
   searchEngine: [["duckduckgo", "DuckDuckGo", "DuckDuckGo"], ["searxng", "SearXNG", "SearXNG"], ["tavily", "Tavily", "Tavily"]],
   approval: [["manual", "手动批准", "Manual"], ["auto", "自动", "Auto"], ["aiReview", "AI 审查", "AI review"], ["readOnly", "只读", "Read-only"]],
   automation: [["reminder", "提醒", "Reminder"], ["llm", "模型任务", "LLM task"], ["script", "Python 脚本", "Python script"], ["mcp", "MCP 调用", "MCP call"], ["configureMcp", "配置 MCP", "Configure MCP"]],
@@ -2560,7 +2502,7 @@ function NativeWebField({ provider, update, text }) {
       {kind === "" && String(provider.base_url || "").includes("api.deepseek.com") && (
         <small>{text("已自动识别为 DeepSeek 官方接口：原生模式下提供 nativeWebSearch 与 webFetch 工具，无需配置。", "Recognised as the official DeepSeek API: Native mode offers the nativeWebSearch and webFetch tools, no setup needed.")}</small>
       )}
-      {kind !== "" && kind !== "custom" && <small>{text("在聊天设置里把“联网”调到“原生”或“两者”后生效。", "Takes effect when Web is set to Native or Both in the chat settings.")}</small>}
+      {kind !== "" && kind !== "custom" && <small>{text("在对话输入框旁把“联网”调到“原生”或“两者”后生效。", "Takes effect when web access next to the composer is Native or Both.")}</small>}
     </div>
   );
 }
@@ -3000,102 +2942,271 @@ function CustomToolsView({ text }) {
   );
 }
 
-function SystemView({ theme, setTheme, language, setLanguage, text }) {
-  const rows = [
-    {
-      icon: <Sun size={15} />,
-      title: text("主题", "Theme"),
-      hint: text("浅色、深色，或跟随操作系统。", "Light, dark, or follow the operating system."),
-      value: theme,
-      onChange: setTheme,
-      options: [
-        { value: "system", label: text("跟随系统", "System") },
-        { value: "light", label: text("浅色", "Light") },
-        { value: "dark", label: text("深色", "Dark") },
-      ],
-    },
-    {
-      icon: <Languages size={15} />,
-      title: text("界面语言", "Language"),
-      hint: text("“中英双语”会把每个文字显示成“中文 / English”。", "“Both” shows every label as “中文 / English”."),
-      value: language,
-      onChange: setLanguage,
-      options: [
-        { value: "zh", label: "中文" },
-        { value: "en", label: "English" },
-        { value: "both", label: text("中英双语", "Both") },
-      ],
-    },
+function SettingsSection({ id, title, children }) {
+  return (
+    <section className="settingSection" id={`settings-${id}`}>
+      <h3>{title}</h3>
+      <div className="settingRows">{children}</div>
+    </section>
+  );
+}
+
+function SettingRow({ icon = null, title, hint = "", children }) {
+  return (
+    <div className="settingRow">
+      <div className="settingText">
+        <strong>{icon}{title}</strong>
+        {hint && <span>{hint}</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function OnOff({ value, onChange, ariaLabel, text }) {
+  return (
+    <Segmented
+      options={[{ value: "on", label: text("开启", "On") }, { value: "off", label: text("关闭", "Off") }]}
+      value={value ? "on" : "off"}
+      onChange={(next) => onChange(next === "on")}
+      ariaLabel={ariaLabel}
+    />
+  );
+}
+
+// Everything that is set once. What gets flipped from message to message stays next to the composer.
+function SettingsView({ theme, setTheme, language, setLanguage, options, setOptions, models, text }) {
+  const update = (key, value) => setOptions((current) => ({ ...current, [key]: value }));
+  const toolSwitches = [
+    ["curl_mode", "HTTP", "switch"],
+    ["python_mode", "Python", "switch"],
+    ["file_reader_mode", text("文件阅读", "File reader"), "switch"],
+    ["file_editor_mode", text("文件编辑", "File editor"), "switch"],
+    ["mcp_mode", "MCP", "switch"],
+    ["history_mode", text("历史", "History"), "switch"],
+    ["automation_mode", text("自动化", "Automation"), "switch"],
+    ["rag_mode", "RAG", "rag"],
+  ];
+  const ragSources = [
+    ["rag_include_memory", text("记忆", "Memory")],
+    ["rag_include_skills", text("技能", "Skills")],
+    ["rag_include_knowledge", text("知识", "Knowledge")],
   ];
   return (
     <section className="systemLayout">
       <div className="systemPanel">
         <div className="editorHeader">
           <div>
-            <h2>{text("系统设置", "System settings")}</h2>
-            <span>{text("对所有对话生效，不会混入当前对话提示词。", "These apply to every chat and are not injected into chat prompts.")}</span>
+            <h2>{text("设置", "Settings")}</h2>
+            <span>{text("对所有对话生效，自动保存。对话模式、联网、安全级别、批准方式和模型在对话输入框旁切换。", "These apply to every chat and save by themselves. Conversation mode, web access, security level, approval mode and model are switched next to the composer.")}</span>
           </div>
         </div>
-        <div className="settingRows">
-          {rows.map((row) => (
-            <div className="settingRow" key={row.title}>
-              <div className="settingText">
-                <strong>{row.icon}{row.title}</strong>
-                <span>{row.hint}</span>
-              </div>
-              <Segmented options={row.options} value={row.value} onChange={row.onChange} ariaLabel={row.title} />
-            </div>
-          ))}
+
+        <SettingsSection id="appearance" title={text("外观", "Appearance")}>
+          <SettingRow icon={<Sun size={15} />} title={text("主题", "Theme")} hint={text("浅色、深色，或跟随操作系统。", "Light, dark, or follow the operating system.")}>
+            <Segmented
+              options={[{ value: "system", label: text("跟随系统", "System") }, { value: "light", label: text("浅色", "Light") }, { value: "dark", label: text("深色", "Dark") }]}
+              value={theme}
+              onChange={setTheme}
+              ariaLabel={text("主题", "Theme")}
+            />
+          </SettingRow>
+          <SettingRow icon={<Languages size={15} />} title={text("界面语言", "Language")} hint={text("“中英双语”会把每个文字显示成“中文 / English”。", "“Both” shows every label as “中文 / English”.")}>
+            <Segmented
+              options={[{ value: "zh", label: "中文" }, { value: "en", label: "English" }, { value: "both", label: text("中英双语", "Both") }]}
+              value={language}
+              onChange={setLanguage}
+              ariaLabel={text("界面语言", "Language")}
+            />
+          </SettingRow>
+        </SettingsSection>
+
+        <SettingsSection id="chat" title={text("对话行为", "Chat")}>
+          <SettingRow title={text("提问强度", "Clarification")} hint={text("动手前向你确认需求的程度。", "How much the agent asks before acting.")}>
+            <Segmented
+              options={[{ value: "off", label: text("跳过", "Skip") }, { value: "light", label: text("轻度", "Light") }, { value: "heavy", label: text("重度", "Heavy") }]}
+              value={options.question_mode}
+              onChange={(value) => update("question_mode", value)}
+              ariaLabel={text("提问强度", "Clarification")}
+            />
+          </SettingRow>
+          <SettingRow title={text("工具轮次", "Tool rounds")} hint={text("-1 = 无限制，0 = 禁用工具。", "-1 = unlimited, 0 = tools disabled.")}>
+            <input className="settingNumber" type="number" min="-1" aria-label={text("工具轮次", "Tool rounds")} value={options.max_tool_rounds} onChange={(event) => update("max_tool_rounds", Number(event.target.value))} />
+          </SettingRow>
+          <SettingRow title={text("自动记忆", "Auto memory")} hint={text("每轮结束后让模型判断是否有值得记住的内容。", "After each turn a model decides whether something is worth remembering.")}>
+            <OnOff value={options.memory_auto !== false} onChange={(value) => update("memory_auto", value)} ariaLabel={text("自动记忆", "Auto memory")} text={text} />
+          </SettingRow>
+          <SettingRow title={text("开发者模式", "Developer mode")}>
+            <OnOff value={Boolean(options.developer_mode)} onChange={(value) => update("developer_mode", value)} ariaLabel={text("开发者模式", "Developer mode")} text={text} />
+          </SettingRow>
+          <label className="field">
+            <span>{text("额外提示", "Extra prompt")}</span>
+            <textarea className="smallTextArea" value={options.system_prompt || ""} onChange={(event) => update("system_prompt", event.target.value)} placeholder={text("追加到新对话的第一条系统提示；已开始的对话不变", "Appended to the first system prompt of new chats; running chats keep theirs")} />
+          </label>
+        </SettingsSection>
+
+        <SettingsSection id="tools" title={text("工具", "Tools")}>
+          <div className="formGrid three settingGrid">
+            {toolSwitches.map(([key, title, kind]) => (
+              <SelectField key={key} label={title} value={options[key]} onChange={(value) => update(key, value)} values={choices(kind, text)} />
+            ))}
+          </div>
+          <div className="checkRow">
+            <span className="muted">{text("RAG 检索范围", "RAG searches")}</span>
+            {ragSources.map(([key, title]) => (
+              <label className="checkLine" key={key}><input type="checkbox" checked={options[key]} onChange={(event) => update(key, event.target.checked)} /><span>{title}</span></label>
+            ))}
+          </div>
+        </SettingsSection>
+
+        <SettingsSection id="search" title={text("联网搜索", "Web search")}>
+          <SettingRow icon={<Globe size={15} />} title={text("搜索引擎", "Search engine")} hint={text("webSearch 工具使用哪个。是否联网在对话输入框旁切换。", "Which one the webSearch tool uses. Web access itself is switched next to the composer.")}>
+            <Segmented
+              options={CHOICES.searchEngine.map(([value, zh, en]) => ({ value, label: text(zh, en) }))}
+              value={options.web_search_provider}
+              onChange={(value) => update("web_search_provider", value)}
+              ariaLabel={text("搜索引擎", "Search engine")}
+            />
+          </SettingRow>
+          <SettingRow title={text("失败自动切换", "Fallback")} hint={text("所选引擎出错时改用其他引擎。", "Try the other engines when the chosen one fails.")}>
+            <OnOff value={options.web_search_auto_switch} onChange={(value) => update("web_search_auto_switch", value)} ariaLabel={text("失败自动切换", "Fallback")} text={text} />
+          </SettingRow>
+          <SearchServiceSettings text={text} />
+        </SettingsSection>
+
+        <SettingsSection id="agents" title={text("子代理", "Sub-agents")}>
+          <SettingRow title={text("子代理模型", "Sub-agent model")} hint={text("派发任务时，Agent 也可以按难度为每个任务另选模型。", "When spawning, the agent can also pick a model per task by difficulty.")}>
+            <select aria-label={text("子代理模型", "Sub-agent model")} value={options.subagent_model || ""} onChange={(event) => update("subagent_model", event.target.value)}>
+              <option value="">{text("跟随主模型", "Same as main")}</option>
+              {models.map((model) => <option key={model.value} value={model.value}>{model.label}</option>)}
+            </select>
+          </SettingRow>
+          <SettingRow title={text("子代理思考强度", "Sub-agent thinking")}>
+            <Segmented
+              options={reasoningSteps(text).map((step) => ({ value: step.value, label: step.label, title: step.hint }))}
+              value={options.subagent_reasoning_effort || "default"}
+              onChange={(value) => update("subagent_reasoning_effort", value)}
+              ariaLabel={text("子代理思考强度", "Sub-agent thinking")}
+            />
+          </SettingRow>
+        </SettingsSection>
+
+        <SettingsSection id="safety" title={text("安全", "Safety")}>
           <ChangeSetSettings text={text} />
-        </div>
+        </SettingsSection>
       </div>
     </section>
   );
 }
 
-// The server reads this every turn, and the model's settings tool cannot change it.
-function ChangeSetSettings({ text }) {
-  const [config, setConfig] = useState(null);
-  const [draft, setDraft] = useState("");
-  const [status, setStatus] = useState("");
-
-  function show(data) {
-    const saved = data.settings.change_set;
-    setConfig(saved);
-    setDraft(saved.read_only_tools.join("\n"));
-  }
+// A section of the server's settings that the model's settings tool cannot change.
+function useServerSection(section) {
+  const [value, setValue] = useState(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    fetchJson("/api/settings").then(show).catch((error) => setStatus(errorDetail(error)));
+    fetchJson("/api/settings").then((data) => setValue(data.settings[section])).catch((problem) => setError(errorDetail(problem)));
   }, []);
 
   async function save(patch) {
-    setStatus("");
+    setError("");
     try {
-      show(await fetchJson("/api/settings", { method: "PATCH", body: { patch: { change_set: patch } } }));
-    } catch (error) {
-      setStatus(errorDetail(error));
+      const data = await fetchJson("/api/settings", { method: "PATCH", body: { patch: { [section]: patch } } });
+      setValue(data.settings[section]);
+    } catch (problem) {
+      setError(errorDetail(problem));
     }
   }
+
+  return [value, save, error];
+}
+
+function SearchServiceSettings({ text }) {
+  const [config, save, error] = useServerSection("searxng");
+  const [status, setStatus] = useState(null);
+  const [probe, setProbe] = useState(null);
+  const [testing, setTesting] = useState(false);
+
+  function refresh() {
+    fetchJson("/api/search-service").then(setStatus).catch(() => setStatus(null));
+  }
+
+  // Look again a little later: starting and stopping the program takes a few seconds.
+  useEffect(() => {
+    refresh();
+    const timers = [3000, 10000].map((delay) => window.setTimeout(refresh, delay));
+    return () => timers.forEach(window.clearTimeout);
+  }, [config?.enabled]);
+
+  async function test() {
+    setTesting(true);
+    setProbe(null);
+    try {
+      setProbe(await fetchJson("/api/search-service/test", { method: "POST" }));
+    } catch (problem) {
+      setProbe({ ok: false, error: errorDetail(problem) });
+    }
+    setTesting(false);
+    refresh();
+  }
+
+  const title = text("自建搜索服务 SearXNG", "Self-hosted SearXNG");
+  let state = "";
+  if (status && config) {
+    if (config.enabled) {
+      state = status.running
+        ? text("运行中。", "Running.")
+        : text("已开启，但连不上：刚开启要等几秒，或这里没有部署它。", "On, but unreachable: it needs a few seconds after switching on, or is not deployed here.");
+    } else if (status.running) {
+      state = status.stops_program
+        ? text("已关闭，程序仍在响应；如果几秒后还是这样，说明没有停下来。", "Off, but the program still answers. If this stays after a few seconds, it did not stop.")
+        : text("已关闭：后端不再使用它。此处的程序不归本设置管理，仍在运行。", "Off: the backend no longer uses it. The program here is not managed by this switch and still runs.");
+    } else {
+      state = status.stops_program
+        ? text("已关闭：程序已停止，不监听也不联网。", "Off: the program is stopped, neither listening nor going online.")
+        : text("已关闭。", "Off.");
+    }
+  }
+
+  return (
+    <>
+      <SettingRow icon={<Plug size={15} />} title={title} hint={text("关闭会停掉它的程序，后端也不再向它搜索。", "Off stops its program, and the backend no longer searches through it.")}>
+        {config && <OnOff value={config.enabled} onChange={(enabled) => save({ enabled })} ariaLabel={title} text={text} />}
+      </SettingRow>
+      <div className="settingStatus">
+        <span>{error || state}</span>
+        {config?.enabled && (
+          <button className="secondaryButton" type="button" onClick={test} disabled={testing}>
+            {testing ? text("测试中…", "Testing…") : text("测试搜索", "Test search")}
+          </button>
+        )}
+      </div>
+      {probe && (
+        <p className={`notice ${probe.ok ? "" : "warn"}`}>
+          {probe.error || text(`返回 ${probe.results} 条结果${probe.engines.length ? `，来自 ${probe.engines.join("、")}` : ""}。`, `${probe.results} results${probe.engines.length ? ` from ${probe.engines.join(", ")}` : ""}.`)}
+          {probe.unresponsive?.length > 0 && ` ${text("没有响应：", "No answer from: ")}${probe.unresponsive.join("; ")}`}
+        </p>
+      )}
+    </>
+  );
+}
+
+// The server reads this every turn, and the model's settings tool cannot change it.
+function ChangeSetSettings({ text }) {
+  const [config, save, error] = useServerSection("change_set");
+  const [draft, setDraft] = useState("");
+
+  useEffect(() => {
+    if (config) setDraft(config.read_only_tools.join("\n"));
+  }, [config]);
 
   const title = text("MCP 写操作保护", "Guard MCP writes");
   return (
     <>
-      <div className="settingRow">
-        <div className="settingText">
-          <strong><ShieldCheck size={15} />{title}</strong>
-          <span>{text("写操作必须经过 changeSet：逐步检查，失败时倒序撤销。关闭后模型可直接调用。", "Writes must go through changeSet: each step is checked and undone in reverse on failure. Off lets the model call them directly.")}</span>
-          {status && <span>{status}</span>}
-        </div>
-        {config && (
-          <Segmented
-            options={[{ value: "on", label: text("开启", "On") }, { value: "off", label: text("关闭", "Off") }]}
-            value={config.enabled ? "on" : "off"}
-            onChange={(value) => save({ enabled: value === "on" })}
-            ariaLabel={title}
-          />
-        )}
-      </div>
+      <SettingRow icon={<ShieldCheck size={15} />} title={title} hint={text("写操作必须经过 changeSet：逐步检查，失败时倒序撤销。关闭后模型可直接调用。", "Writes must go through changeSet: each step is checked and undone in reverse on failure. Off lets the model call them directly.")}>
+        {config && <OnOff value={config.enabled} onChange={(enabled) => save({ enabled })} ariaLabel={title} text={text} />}
+      </SettingRow>
+      {error && <p className="notice error">{error}</p>}
       {config?.enabled && (
         <label className="field">
           <span>{text("额外的只读 MCP 工具（每行一个，如 server.tool 或 server.*）", "Extra read-only MCP tools (one per line, e.g. server.tool or server.*)")}</span>

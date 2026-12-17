@@ -73,3 +73,19 @@ def test_deploy_creates_shared_network_and_checks_gateway():
     # the verification script must not be fed through ssh stdin (commands inside would eat it)
     assert "base64 -d" in deploy_workflow
     assert "ai via gateway ready" in deploy_workflow
+
+
+def test_search_service_is_isolated_and_optional_to_the_deployment():
+    compose = read("docker-compose.yml")
+    update_script = read("scripts/update_server.sh")
+    service = compose.split("  ai-agent-search:\n", 1)[1].split("  ai-agent-frontend:\n", 1)[0]
+
+    # it shares a network with the backend only, so it cannot reach the lease stack
+    assert "- search-net" in service
+    assert "lease-ai-net" not in service
+    assert "ports:" not in service
+    assert "supervisor.py" in service
+    assert "/control:ro" in service
+    # a search image that cannot be pulled must not stop the agent from being deployed
+    assert "--remove-orphans ai-agent-backend ai-agent-frontend" in update_script
+    assert "--force-recreate ai-agent-search; then" in update_script

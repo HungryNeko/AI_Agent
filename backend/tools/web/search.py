@@ -10,6 +10,7 @@ from urllib.parse import quote_plus
 from dotenv import load_dotenv
 import httpx
 
+from agent import search_service
 from tools.settings import WebSearchSettings
 
 
@@ -63,6 +64,19 @@ def duckduckgo_search(query: str, settings: WebSearchSettings) -> list[dict[str,
 def searxng_search(query: str, settings: WebSearchSettings) -> list[dict[str, str]]:
     """Search a SearXNG instance. No API key is required unless the instance adds one."""
 
+    data = searxng_query(query, settings)
+    results = normalize_searxng_results(data)[: settings.max_results]
+    if not results and data.get("unresponsive_engines"):
+        # Nothing found because the engines did not answer: a failure, so that another provider can be tried.
+        raise RuntimeError(f"SearXNG got no answer from its engines: {data['unresponsive_engines']}")
+    return results
+
+
+def searxng_query(query: str, settings: WebSearchSettings) -> dict[str, Any]:
+    """The instance's raw JSON answer. Refused while the user has SearXNG switched off."""
+
+    if not search_service.enabled():
+        raise RuntimeError("SearXNG is switched off in Settings.")
     load_tool_env()
     query_url = os.getenv("SEARXNG_QUERY_URL")
     if query_url:
@@ -76,12 +90,12 @@ def searxng_search(query: str, settings: WebSearchSettings) -> list[dict[str, st
         timeout=settings.timeout_seconds,
     )
     if response.status_code >= 400:
-        raise RuntimeError(f"SearXNG search error {response.status_code}: {response.text}")
+        raise RuntimeError(f"SearXNG search error {response.status_code}: {response.text[:500]}")
 
     data = response.json()
     if not isinstance(data, dict):
         raise RuntimeError("SearXNG returned non-object JSON.")
-    return normalize_searxng_results(data)[: settings.max_results]
+    return data
 
 
 def tavily_search(query: str, settings: WebSearchSettings) -> list[dict[str, str]]:

@@ -32,6 +32,9 @@
     "read_only_tools": [],
     "write_tools": []
   },
+  "searxng": {
+    "enabled": true
+  },
   "rag_ingestion": {
     "split_mode": "simple",
     "model": ""

@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from agent import search_service
 from agent.atomic import write_text_atomic
 from agent.config import PROJECT_ROOT
 
@@ -66,8 +67,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     },
     # changeSet: MCP writes must go through steps that are checked and undone on failure (tools/mcp/changeset).
     # The two lists are patterns like "server.tool" or "server.*" that overrule the guess made from a tool's name.
-    # The settings tool cannot change this section; the System settings page can.
+    # The settings tool cannot change this section; the Settings page can.
     "change_set": {"enabled": True, "read_only_tools": [], "write_tools": []},
+    # The self-hosted search service; off stops its program (agent/search_service.py). The settings tool cannot change it.
+    "searxng": {"enabled": True},
     # Changed only through set_security_level (the UI slider); never by the settings tool or API.
     "security": {"level": DEFAULT_LEVEL},
 }
@@ -101,7 +104,10 @@ def save_app_settings(settings: dict[str, Any], path: Path | None = None, *, all
     target = path or local_settings_path()
     target.parent.mkdir(parents=True, exist_ok=True)
     write_text_atomic(target, json.dumps(normalized, ensure_ascii=False, indent=2) + "\n")
-    return load_app_settings()
+    saved = load_app_settings()
+    if path is None:
+        search_service.write_switch(saved["searxng"]["enabled"])
+    return saved
 
 
 def patch_app_settings(patch: dict[str, Any]) -> dict[str, Any]:
@@ -191,6 +197,9 @@ def normalize_app_settings(raw: dict[str, Any]) -> dict[str, Any]:
         patterns = change_set.get(key)
         patterns = patterns if isinstance(patterns, list) else []
         settings["change_set"][key] = [str(item).strip() for item in patterns if str(item).strip()]
+
+    searxng = settings.get("searxng")
+    settings["searxng"] = {"enabled": isinstance(searxng, dict) and searxng.get("enabled") is True}
 
     security = settings.get("security")
     level = str((security or {}).get("level") if isinstance(security, dict) else "").strip().upper()

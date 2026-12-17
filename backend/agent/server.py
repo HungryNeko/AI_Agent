@@ -28,7 +28,7 @@ from agent.db import automations as automation_store
 from agent.migrate.startup import run_at_startup as run_migration_at_startup
 from agent.memory_routes import router as memory_router
 from tools.memory import extract as memory_extract
-from agent import app_settings, edit_approval, netguard, subagents, titles, wakeups
+from agent import app_settings, edit_approval, netguard, search_service, subagents, titles, wakeups
 from agent.runs import clear_cancelled_run, is_cancelled_run, is_paused_run, mark_cancelled_run, set_run_paused
 from agent.config import (
     list_model_items,
@@ -77,11 +77,21 @@ ARTIFACT_ROOTS = [
     PROJECT_ROOT / "backend" / "runtime" / "python_runs",
     PROJECT_ROOT / "backend" / "runtime" / "mcp_artifacts",
 ]
+def sync_search_switch() -> None:
+    """The search container starts from the saved setting, not from whatever an earlier run left in the file."""
+
+    try:
+        search_service.write_switch(search_service.enabled())
+    except OSError as exc:
+        log_event("search.switch_failed", error=str(exc))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     status = security.startup(PROJECT_ROOT)
     log_event("security.startup", **status)
     run_migration_at_startup()  # data in the old layout is moved before anything reads it
+    sync_search_switch()
     start_runner()
     try:
         yield
@@ -415,6 +425,16 @@ def patch_settings(payload: SettingsPatchPayload) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"path": "data/settings.local.json", "status": "saved", "settings": settings}
+
+
+@app.get("/api/search-service")
+def get_search_service() -> dict[str, Any]:
+    return search_service.status()
+
+
+@app.post("/api/search-service/test")
+def test_search_service() -> dict[str, Any]:
+    return search_service.probe()
 
 
 @app.get("/api/custom-tools")

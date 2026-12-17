@@ -16,7 +16,11 @@ This is a learning-oriented but fairly complete local AI agent application. It c
   scheduled automations, and project-scoped file editing.
 
 The product UI has seven main areas: Chat, Data, Model Config, Automation, MCP, Tools,
-and System Settings. Chinese is the default UI language.
+and Settings. Chinese is the default UI language.
+
+Where a setting lives: what changes from message to message stays next to the composer (conversation mode, web access,
+security level, approval mode, model and thinking); everything set once is on the Settings page. A setting is edited in
+one place only.
 
 ## High-level request flow
 
@@ -110,7 +114,11 @@ rebuild the RAG index so the new content is searchable.
 
 ## Built-in tools
 
-- `webSearch`: DuckDuckGo (`ddgs`) by default; optional SearXNG or Tavily. The chat setting `web_search_mode` has four steps:
+- `webSearch`: DuckDuckGo (`ddgs`) by default; optional SearXNG or Tavily. The Docker stacks run their own SearXNG
+  (`ai-agent-search`, configured in `docker/searxng/`). `searxng.enabled` (Settings page only, not the settings tool) is
+  written to a file that container watches: `docker/searxng/supervisor.py` runs SearXNG only while it says `on`, so off
+  stops the program, and the backend refuses to search through it. The container shares a network with the backend alone.
+  Where no control folder is configured (`AI_AGENT_SEARCH_CONTROL_DIR`), off only stops the backend using it. The chat setting `web_search_mode` has four steps:
   `off`, `tool` (the webSearch tool; `auto` is the old name), `native` (the provider's own web search/fetch, switched on
   through the provider's `native_web` config: a preset such as `openrouter`/`dashscope` or `{"body": {...}, "tools": [...]}`
   merged into the request, or `endpoints` for providers that host search/fetch as separate authenticated endpoints:
@@ -160,7 +168,7 @@ rebuild the RAG index so the new content is searchable.
   refuses direct writes, so the mcp tool, parameterSave, python's `call_mcp` and `automation` `mcp` are all covered (scheduled
   MCP automations the user saved are not). `tools/mcp/guard.py` decides read or write from the tool's name, overruled by
   `change_set.read_only_tools` / `write_tools`; unknown means write. Code in `python`/`shell` that reaches a server by HTTP
-  itself is outside this guard. Only the System settings page changes it, not the settings tool.
+  itself is outside this guard. Only the Settings page changes it, not the settings tool.
 - `history`: lists, searches, and reads saved conversation JSON.
 - `automation`: creates/updates scheduled reminder, LLM, Python, or MCP work.
 - `settings`: lets an enabled automation-capable agent update application settings.
