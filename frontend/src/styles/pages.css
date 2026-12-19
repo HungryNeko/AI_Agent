@@ -883,3 +883,88 @@
   flex: 1;
   min-width: 0;
 }
+
+/* ---------- Libraries page ---------- */
+.packagesPage h3 {
+  margin: 18px 0 8px;
+  font-size: 13px;
+}
+
+.packageRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 6px 0;
+}
+
+.packageRow input[type="text"],
+.packageRow input:not([type]),
+.packageRow select {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.packageList {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+  max-height: 340px;
+  overflow: auto;
+}
+
+.packageList li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 3px 6px;
+  border-radius: 8px;
+}
+
+.packageList li.isSelected {
+  background: var(--accent-soft);
+}
+
+.packageList li > .quietButton,
+.packageList .packageName {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.packageInstall {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.packageInstall textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.packagePreview {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+
+.packagePreview table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.packagePreview td:last-child {
+  text-align: right;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.packageStatus {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

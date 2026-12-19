@@ -251,6 +251,8 @@ class ToolSettings:
             available.append("python")
         if self.python.can_model_call and self.allows("shell"):
             available.append("shell")
+        if self.python.can_model_call and self.allows("packages"):
+            available.append("packages")
         if self.file_reader.can_model_call and self.allows("fileReader"):
             available.append("fileReader")
         if self.file_editor.can_model_call and self.allows("fileEditor"):
@@ -336,7 +338,7 @@ def make_tool_settings(
     rag_index_path: str = "backend/runtime/rag_index/index.pkl",
     curl_timeout_seconds: float = 20.0,
     curl_max_bytes: int = 20_000,
-    python_timeout_seconds: float = 10.0,
+    python_timeout_seconds: float = 60.0,
     python_max_output_chars: int = 8_000,
     python_artifact_root: str = DEFAULT_ARTIFACT_ROOT,
     python_max_artifacts: int = 20,

@@ -7,6 +7,7 @@ from tools.code import custom as createTool
 from tools.code import parameters as parameterSave
 from tools.chat import todo as todo
 from tools.code.shell import ShellRequest
+from tools.packages.request import PackagesRequest
 from tools.memory import request as memory_request
 from tools.memory.request import MemoryRequest
 from tools.app.settings_tool import SettingsRequest
@@ -50,6 +51,7 @@ SYSTEM_TOOL_NAMES = {
     "plan",
     "todo",
     "memory",
+    "packages",
     "createTool",
     "parameterSave",
 }
@@ -74,6 +76,7 @@ class ToolRequest:
     plan_request: PlanRequest | None = None
     todo_request: TodoRequest | None = None
     shell_request: ShellRequest | None = None
+    packages_request: PackagesRequest | None = None
     memory_request: MemoryRequest | None = None
     create_tool_request: CreateToolRequest | None = None
     custom_arguments: dict[str, Any] | None = None

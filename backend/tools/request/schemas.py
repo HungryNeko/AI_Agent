@@ -120,7 +120,7 @@ def shell_tool() -> dict[str, Any]:
 def python_tool() -> dict[str, Any]:
     return function_tool(
         name="python",
-        description="Run Python for math, statistics, data analysis, plotting, and local scripting. The current working directory is the artifact directory of THIS call only (every call gets a fresh one); save charts/files there with relative names like chart.png. To keep state between python calls (checkpoints, intermediate data, results of a long job) write to the persistent folder named by the predefined string variable WORKSPACE (one per conversation, separate for each sub-agent), e.g. json.dump(state, open(os.path.join(WORKSPACE, 'state.json'), 'w')); WORKSPACE is also listed in the result when it has files. For lightweight coordinate maps, `from ai_agent_maps import write_osm_scatter` is available to create OpenStreetMap/Leaflet HTML scatter-map artifacts from lat/lon points; mention the returned HTML path in the answer. If pythonResult lists image files, include them in the final answer as Markdown images using the exact returned path, for example ![chart](<path from the result>). Prefer webSearch or curl for web and API fetching. Local file reads, network access, imports, and normal Python introspection are available; obvious destructive operations and writes outside the artifact directory are blocked. Inside Python code (this tool and custom tools) these functions are predefined: call_mcp(server, tool, arguments) returns the data of an MCP tool, list_mcp_servers()/list_mcp_tools(server) list them, ask_llm(prompt, system=...) runs one model completion on your own prompt and returns the text, and run_agent(prompt, tools='full'|'readonly') runs a whole agent loop on your own prompt and returns its final answer. Time spent waiting on them does not count against the python timeout.",
+        description="Run Python for math, statistics, data analysis, plotting, and local scripting. The current working directory is the artifact directory of THIS call only (every call gets a fresh one); save charts/files there with relative names like chart.png. To keep state between python calls (checkpoints, intermediate data, results of a long job) write to the persistent folder named by the predefined string variable WORKSPACE (one per conversation, separate for each sub-agent), e.g. json.dump(state, open(os.path.join(WORKSPACE, 'state.json'), 'w')); WORKSPACE is also listed in the result when it has files. For lightweight coordinate maps, `from ai_agent_maps import write_osm_scatter` is available to create OpenStreetMap/Leaflet HTML scatter-map artifacts from lat/lon points; mention the returned HTML path in the answer. Before you submit, re-read the code: quotes and brackets balanced, every module imported (math, json, os, ...), colours written as 6-digit #RRGGBB, and note that matplotlib is a recent version (boxplot takes tick_labels=, not labels=). The time limit is 60 seconds by default. A ModuleNotFoundError means the library is not installed: use the packages tool (the user approves, after seeing the size) instead of calling pip from code; code cannot install libraries itself. If pythonResult lists image files, include them in the final answer as Markdown images using the exact returned path, for example ![chart](<path from the result>). Prefer webSearch or curl for web and API fetching. Local file reads, network access, imports, and normal Python introspection are available; obvious destructive operations and writes outside the artifact directory are blocked. Inside Python code (this tool and custom tools) these functions are predefined: call_mcp(server, tool, arguments) returns the data of an MCP tool, list_mcp_servers()/list_mcp_tools(server) list them, ask_llm(prompt, system=...) runs one model completion on your own prompt and returns the text, and run_agent(prompt, tools='full'|'readonly') runs a whole agent loop on your own prompt and returns its final answer. Time spent waiting on them does not count against the python timeout.",
         properties={
             "code": {
                 "type": "string",
@@ -159,7 +159,7 @@ def file_editor_tool(*, read_only: bool = False) -> dict[str, Any]:
     description = (
         "Read project files and list directories for understanding or planning. This mode is read-only."
         if read_only
-        else "Edit project files using stable text anchors. Memory lives under data/memory and skills live under data/skills/<name>/SKILL.md. List and read before editing. Write-like actions may return approvalRequired instead of applying, depending on backend approval policy; then the change is not applied yet. Prefer replace with exact oldText, insertBefore/insertAfter with exact anchor, write for new files, and append for simple additions. No delete, move, rename, shell, or protected-file operations are available."
+        else "Edit project files using stable text anchors. Memory lives under data/memory and skills live under data/skills/<name>/SKILL.md. List and read before editing. Write-like actions may return approvalRequired instead of applying, depending on backend approval policy; then the change is not applied yet. Prefer replace with exact oldText, insertBefore/insertAfter with exact anchor, write for new files, and append for simple additions. Not editable: backend/runtime (the application's own data), .git, secrets and dependency folders. No delete, move, rename, shell, or protected-file operations are available."
     )
     return function_tool(
         name="fileEditor",
@@ -188,14 +188,15 @@ def file_editor_tool(*, read_only: bool = False) -> dict[str, Any]:
 def mcp_tool() -> dict[str, Any]:
     return function_tool(
         name="mcp",
-        description="Use configured MCP servers only. Start with listServers or listTools unless the exact server and tool are already known. Never provide URLs, headers, commands, or connection details; pass only server, tool, and arguments. Uploaded attachments have path, url, and absoluteUrl: give remote MCP servers absoluteUrl and local ones path. For MCP file-byte inputs, do not inline large base64; use content_base64_from_file, body_base64_from_file, image_base64_from_file, or file_base64_from_file with an uploaded file path or /api/uploads URL so the backend injects exact bytes. For batches, pass arrays of file objects with these *_from_file fields when supported. If mcpResult lists image files or markdownImages, include useful images in the final answer with Markdown image syntax using the exact returned path.",
+        description="Use configured MCP servers only. Tools are loaded on demand: listServers shows the servers; listTools shows a short index of one server (name, required arguments marked *, one line each; add query words to narrow it); describeTool gives the full parameters of one tool. The index is remembered for this conversation, so list once, never before every call, and skip both when the server and tool are already known from earlier in the conversation. Never provide URLs, headers, commands, or connection details; pass only server, tool, and arguments. Uploaded attachments have path, url, and absoluteUrl: give remote MCP servers absoluteUrl and local ones path. For MCP file-byte inputs, do not inline large base64; use content_base64_from_file, body_base64_from_file, image_base64_from_file, or file_base64_from_file with an uploaded file path or /api/uploads URL so the backend injects exact bytes. For batches, pass arrays of file objects with these *_from_file fields when supported. If mcpResult lists image files or markdownImages, include useful images in the final answer with Markdown image syntax using the exact returned path.",
         properties={
             "action": {
                 "type": "string",
-                "enum": ["listServers", "listTools", "callTool"],
+                "enum": ["listServers", "listTools", "describeTool", "callTool"],
             },
             "server": {"type": "string", "description": "Configured MCP server name."},
-            "tool": {"type": "string", "description": "MCP tool name for callTool."},
+            "tool": {"type": "string", "description": "MCP tool name for callTool and describeTool."},
+            "query": {"type": "string", "description": "listTools: words to narrow the index, e.g. 'invoice export'."},
             "arguments": {"type": "object", "description": "Arguments object passed to the MCP tool."},
         },
         required=["action"],
@@ -232,7 +233,10 @@ def change_set_tool() -> dict[str, Any]:
             "Look up the exact tool names and arguments first (mcp listTools) and read the current data. References are "
             "whole strings: \"$s1.result.item.id\" is what step s1's do returned, \"$s1.before.item.price\" is what its "
             "check returned before the change (use it in undo to restore old values). The expectation must be false before "
-            "the change and true after it. An irreversible step needs the user's agreement first (approval tool)."
+            "the change and true after it. An irreversible step needs the user's agreement first (approval tool). A step looks like "
+            "{\"do\": {\"tool\": \"item_update\", \"arguments\": {\"id\": 3, \"price\": 3000}}, \"check\": {\"tool\": \"item_get\", "
+            "\"arguments\": {\"id\": 3}, \"expect\": {\"item.price\": 3000}}, \"undo\": {\"tool\": \"item_update\", \"arguments\": "
+            "{\"id\": 3, \"price\": \"$s1.before.item.price\"}}}."
         ),
         properties={
             "goal": {"type": "string", "description": "One line: what this change achieves."},

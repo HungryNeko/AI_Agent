@@ -151,7 +151,8 @@ def run_llm_automation_conversation(automation_id: str, item: dict[str, Any]) ->
         )
     state["automation_mode"] = "auto"
     state["memory_readonly"] = True
-    state["blocked_tools"] = ["shell"]  # nobody is watching an automation: no command line
+    state["unattended"] = True
+    state["blocked_tools"] = ["shell", "packages"]  # nobody is watching an automation: no command line
     state["conversation_id"] = conversation_id
     state["history_mode"] = "auto"
     state["mcp_mode"] = state.get("mcp_mode") or "auto"

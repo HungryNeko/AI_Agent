@@ -32,6 +32,8 @@ def isolated_database(tmp_path_factory, monkeypatch):
 
     try:
         from agent import db, layout
+        from tools.mcp import catalog as mcp_catalog
+        from tools.mcp import pool as mcp_pool
         from tools.memory import backend as memory_backend
     except ImportError:
         yield  # backend dependencies are not installed (the CI deployment-config check): nothing to isolate
@@ -49,9 +51,13 @@ def isolated_database(tmp_path_factory, monkeypatch):
     layout._UPLOAD_HOME.clear()
     db.close_all()
     memory_backend.close_all()
+    mcp_pool.close_all()
+    mcp_catalog.clear()
     yield
     db.close_all()
     memory_backend.close_all()
+    mcp_pool.close_all()
+    mcp_catalog.clear()
 
 
 class RagEnv:

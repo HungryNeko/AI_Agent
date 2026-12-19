@@ -8,6 +8,7 @@ from typing import Any, Literal
 from agent.debug_log import log_event, log_exception
 from tools.settings import McpSettings
 from tools.mcp.files import prepare_mcp_arguments
+from tools.mcp import catalog
 from tools.mcp.config import load_config, require_server
 from tools.mcp.guard import direct_write_message, is_read_only
 from tools.mcp.sessions import run_session
@@ -15,7 +16,7 @@ from tools.mcp.images import extract_image_artifacts, redact_image_payloads
 from tools.mcp.paths import trim_json
 
 
-McpAction = Literal["listServers", "listTools", "callTool"]
+McpAction = Literal["listServers", "listTools", "describeTool", "callTool"]
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,7 @@ class McpRequest:
     server: str = ""
     tool: str = ""
     arguments: dict[str, Any] = field(default_factory=dict)
+    query: str = ""  # listTools: only tools that match these words
 
 
 def execute(request: McpRequest, settings: McpSettings) -> dict[str, Any]:
@@ -34,7 +36,9 @@ def execute(request: McpRequest, settings: McpSettings) -> dict[str, Any]:
         if request.action == "listServers":
             result = list_servers(settings)
         elif request.action == "listTools":
-            result = list_tools(request.server, settings)
+            result = list_tools(request.server, settings, query=request.query)
+        elif request.action == "describeTool":
+            result = describe_tool(request.server, request.tool, settings)
         elif request.action == "callTool":
             result = call_tool(request.server, request.tool, request.arguments, settings)
         else:
@@ -70,10 +74,24 @@ def list_servers(settings: McpSettings) -> dict[str, Any]:
     return {"action": "listServers", "servers": servers}
 
 
-def list_tools(server_name: str, settings: McpSettings, *, raw: bool = False) -> dict[str, Any]:
+def list_tools(server_name: str, settings: McpSettings, *, raw: bool = False, query: str = "") -> dict[str, Any]:
+    """`raw` (python code, the server test) is the server's whole answer; for the model it is a short index, loaded once
+    and remembered, so that a server with dozens of tools does not fill the conversation."""
+
     server = require_server(server_name, settings)
-    response = run_session(server, settings, method="tools/list", params={})
-    return {"action": "listTools", "server": server_name, "response": response if raw else trim_json(response, settings.max_output_chars)}
+    if raw:
+        return {"action": "listTools", "server": server_name, "response": run_session(server, settings, method="tools/list", params={})}
+    tools = catalog.tools_of(server_name, settings)
+    return {"action": "listTools", "server": server_name, "response": catalog.index(server_name, tools, query)}
+
+
+def describe_tool(server_name: str, tool_name: str, settings: McpSettings) -> dict[str, Any]:
+    """The full definition (description and parameter schema) of one tool."""
+
+    if not tool_name.strip():
+        raise ValueError("mcp describeTool requires tool.")
+    tools = catalog.tools_of(server_name, settings)
+    return {"action": "describeTool", "server": server_name, "tool": tool_name, "response": catalog.describe(server_name, tools, tool_name)}
 
 
 def call_tool(server_name: str, tool_name: str, arguments: dict[str, Any], settings: McpSettings, *, raw: bool = False) -> dict[str, Any]:

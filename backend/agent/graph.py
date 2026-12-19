@@ -14,7 +14,7 @@ from uuid import uuid4
 
 from langgraph.graph import END, START, StateGraph
 
-from agent import edit_approval, layout
+from agent import edit_approval, layout, packages_approval
 from agent.citation_check import citation_check, route_after_citation_check
 from agent.app_settings import load_app_settings
 from agent.config import PROJECT_ROOT, load_system_prompt
@@ -30,6 +30,8 @@ from tools import rag, security
 from tools.code import parameters as parameterSave
 from tools.chat import todo as todo_tool
 from tools.memory import core as memory_core
+from tools.mcp import catalog as mcp_catalog
+from tools.packages import request as packages_request
 from tools.memory import request as memory_request
 from tools.memory import searchable
 from tools.app import models as model_tool
@@ -66,6 +68,7 @@ class ChatState(TypedDict):
     message: str
     todos: NotRequired[list[dict[str, str]]]
     memory_readonly: NotRequired[bool]
+    packages_allow_all: NotRequired[bool]
     memory_auto: NotRequired[bool]
     conversation_id: NotRequired[str]
     owner_conversation_id: NotRequired[str]
@@ -178,7 +181,7 @@ def first_state(state: ChatState) -> dict[str, Any]:
         curl_mode=state.get("curl_mode", "auto"),
         python=state.get("python") if "python_mode" not in state else None,
         python_mode=state.get("python_mode", "auto"),
-        python_timeout_seconds=float(state.get("python_timeout_seconds", 10.0)),
+        python_timeout_seconds=float(state.get("python_timeout_seconds", 60.0)),
         file_reader=state.get("file_reader") if "file_reader_mode" not in state else None,
         file_reader_mode=state.get("file_reader_mode", "auto"),
         file_editor=state.get("file_editor") if "file_editor_mode" not in state else None,
@@ -510,6 +513,7 @@ def tool_call(state: ChatState) -> dict[str, Any]:
     # Manual approval pauses the turn for the user, which only the main agent can do (sub-agents cannot ask).
     pause_for_edits = settings.file_editor.approval == "manual" and settings.allows("approval")
     pending_edits: list[dict[str, Any]] = []
+    pending_ops: list[dict[str, Any]] = []
 
     for request in tool_requests:
         previous_parameters = agent_parameters(settings)
@@ -525,8 +529,21 @@ def tool_call(state: ChatState) -> dict[str, Any]:
                 active_todos, result = todo_tool.apply(request.todo_request, active_todos)
                 if request.todo_request.action != "get":
                     tool_events.append({"type": "todos_updated", "tool": "todo", "todos": active_todos})
+            elif request.name == "packages" and request.packages_request:
+                # A library change is shown to the user first (what and how big); the server makes it after approval.
+                try:
+                    security.require_tool("packages")
+                    result, operation = packages_request.handle(
+                        request.packages_request, allow_all=bool(state.get("packages_allow_all")), writable=settings.memory_writable
+                    )
+                    if operation is not None:
+                        pending_ops.append(operation)
+                except Exception as exc:  # noqa: BLE001
+                    result = f'toolError: "packages failed: {exc}"'
             else:
                 result = execute_tool(request, reviewed_tool_settings(request, settings))
+                if request.name == "mcp" and request.mcp_request and request.mcp_request.action in {"listTools", "describeTool"}:
+                    result = mcp_catalog.deduplicate(result, messages)  # the model already has it: do not spend its tokens twice
         if pause_for_edits and request.name == "fileEditor" and request.file_edit and file_editor_approval_required(result):
             pending_edits.append(edit_approval.pending_edit(request.file_edit, result))
             result += edit_approval.PAUSE_NOTE
@@ -599,6 +616,9 @@ def tool_call(state: ChatState) -> dict[str, Any]:
     if pending_edits and question_pending is None:
         question_pending = edit_approval.approval_request(pending_edits)
         tool_events.append({"type": "approval_request", "tool": "fileEditor", **question_pending})
+    elif pending_ops and question_pending is None:
+        question_pending = packages_approval.approval_request(pending_ops)
+        tool_events.append({"type": "approval_request", "tool": "packages", **question_pending})
 
     update: dict[str, Any] = {
         "messages": messages,
@@ -1024,6 +1044,8 @@ def describe_tool_call_target(request: ToolRequest) -> str:
         return request.code
     if request.name == "shell" and request.shell_request:
         return request.shell_request.command
+    if request.name == "packages" and request.packages_request:
+        return f"{request.packages_request.action} {' '.join(request.packages_request.requirements or request.packages_request.names or (request.packages_request.name,))}".strip()
     if request.name == "rag" and request.rag_request:
         return request.rag_request.query or request.rag_request.path
     if request.name == "fileReader" and request.file_read:

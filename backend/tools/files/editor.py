@@ -324,7 +324,11 @@ def ensure_not_protected(path: Path, root: Path) -> None:
     if any(part in parts for part in PROTECTED_PARTS):
         raise ValueError("protected path cannot be edited.")
     if rel.startswith("backend/runtime/"):
-        raise ValueError("protected runtime path cannot be edited.")
+        raise ValueError(
+            "backend/runtime is the application's own data and cannot be edited with fileEditor. Project files outside it "
+            "(data/, docs/, frontend/, backend/ code at a high enough security level) can; to change a conversation's file, "
+            "write the new version with python or shell into the workspace."
+        )
 
 
 def ensure_regular_file(path: Path) -> None:

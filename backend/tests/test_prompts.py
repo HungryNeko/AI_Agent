@@ -159,7 +159,7 @@ def test_current_time_prompt_has_local_and_utc_reference():
 def test_python_auto_exposes_python_tool_without_rules():
     prompt = build_tools_prompt(python_mode="auto")
 
-    assert 'available: ["python", "shell", "todo", "memory", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]' in prompt
+    assert 'available: ["python", "shell", "packages", "todo", "memory", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]' in prompt
     assert "artifact directory" not in prompt
 
 

@@ -1,0 +1,236 @@
+/* Phone-sized windows (under 760px): the page is meant to sit inside another system, so it keeps as few layers as possible.
+   - one row on top: the menu button and the name of the conversation (or page); the page menu opens from that button;
+   - no frames around the panes; the chat fills the width;
+   - side panels (history, files, lists, forms) become drawers over the page, opened with the small tab on the screen edge;
+   - the composer shows only the attach button and send; the other pills fold behind one "tools" button;
+   - menus open as a sheet above the composer.
+   JS side: `usePane` in ui.jsx starts the drawers closed and closes them when the user picks something or taps outside. */
+
+.composerMore,
+.navToggle,
+.topbarTitle {
+  display: none;
+}
+
+@media (max-width: 759px) {
+  :root {
+    --gutter: 0px;
+  }
+
+  .appShell {
+    height: 100dvh;
+  }
+
+  /* the single top row */
+  .topbar {
+    height: 36px;
+    gap: 4px;
+    padding: 0 4px;
+  }
+
+  .topbar > div {
+    display: none;
+  }
+
+  .navToggle {
+    display: inline-grid;
+    flex: none;
+  }
+
+  .topbarTitle {
+    display: block;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 13.5px;
+    font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* the page menu, folded until the menu button is pressed */
+  .tabs {
+    position: fixed;
+    top: 36px;
+    left: 0;
+    z-index: 80;
+    display: none;
+    width: min(240px, 80vw);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    padding: 6px;
+    overflow: visible;
+    border: 1px solid var(--border-strong);
+    border-top: 0;
+    border-radius: 0 0 12px 0;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .tabs.open {
+    display: flex;
+  }
+
+  .tab {
+    height: 38px;
+    flex: none;
+    justify-content: flex-start;
+    padding: 0 12px;
+    border-radius: 10px;
+  }
+
+  .tab span {
+    display: inline;
+  }
+
+  /* one column: the main pane gets the whole width */
+  .chatLayout,
+  .dataLayout,
+  .mcpLayout,
+  .configLayout {
+    grid-template-columns: minmax(0, 1fr) !important;
+    padding: 0;
+  }
+
+  /* no frame around the chat: the name is in the top row already */
+  .chatPane {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+
+  .chatHeader {
+    display: none;
+  }
+
+  /* room for the edge tabs, and long lines wrap instead of running off the screen */
+  .stream {
+    padding-right: 16px;
+    padding-left: 16px;
+    overflow-x: hidden;
+    overflow-wrap: anywhere;
+  }
+
+  /* side panels as drawers */
+  .historyPane,
+  .filesPane,
+  .fileListPane,
+  .importPane,
+  .providerPane,
+  .serverListPane,
+  .mcpForm {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 60;
+    width: min(88vw, 360px);
+    border-radius: 0;
+    box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+  }
+
+  .importPane,
+  .filesPane,
+  .mcpForm {
+    right: 0;
+    left: auto;
+  }
+
+  .historyPane[aria-hidden="true"],
+  .filesPane[aria-hidden="true"],
+  .fileListPane[aria-hidden="true"],
+  .importPane[aria-hidden="true"],
+  .providerPane[aria-hidden="true"],
+  .serverListPane[aria-hidden="true"],
+  .mcpForm[aria-hidden="true"] {
+    box-shadow: none;
+  }
+
+  /* the divider becomes a small tab on the screen edge that opens the drawer */
+  .resizer {
+    position: fixed;
+    top: 42%;
+    z-index: 45;
+    width: 0;
+    height: 0;
+  }
+
+  .resizer.side-start {
+    left: 0;
+  }
+
+  .resizer.side-end {
+    right: 0;
+  }
+
+  .resizer::before {
+    display: none;
+  }
+
+  /* an open drawer: the tab moves to its edge, above it, and closes it */
+  .resizer:not(.collapsed) {
+    z-index: 70;
+  }
+
+  .resizer.side-start:not(.collapsed) {
+    left: min(88vw, 360px);
+  }
+
+  .resizer.side-end:not(.collapsed) {
+    right: min(88vw, 360px);
+  }
+
+  .resizerTab {
+    top: 0;
+    width: 20px;
+    height: 44px;
+    opacity: 0.75;
+    transform: none;
+  }
+
+  .resizer.side-start .resizerTab {
+    left: 0;
+    border-left: 0;
+    border-radius: 0 12px 12px 0;
+  }
+
+  .resizer.side-end .resizerTab {
+    right: 0;
+    left: auto;
+    border-right: 0;
+    border-radius: 12px 0 0 12px;
+  }
+
+  /* composer: attach + send; everything else behind the tools button */
+  .composerMore {
+    display: inline-grid;
+  }
+
+  .composerBar:not(.toolsOpen) .composerGroup:not(.right) > :not(:first-child):not(.composerMore),
+  .composerBar:not(.toolsOpen) .composerGroup.right > .popWrap {
+    display: none;
+  }
+
+  .composerGroup.right {
+    margin-left: auto;
+  }
+
+  /* menus open as a sheet above the composer instead of next to a pill that may be off-screen */
+  .popPanel,
+  .popPanel.up,
+  .popPanel.down {
+    position: fixed;
+    top: auto;
+    right: 8px;
+    bottom: calc(64px + env(safe-area-inset-bottom));
+    left: 8px;
+    width: auto;
+    max-height: 60dvh;
+  }
+
+  .todoPanel,
+  .memoryNotice {
+    width: 100%;
+  }
+}

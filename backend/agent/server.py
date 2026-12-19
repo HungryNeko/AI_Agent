@@ -27,8 +27,10 @@ from agent.automation_runner import list_run_records, start_runner, stop_runner
 from agent.db import automations as automation_store
 from agent.migrate.startup import run_at_startup as run_migration_at_startup
 from agent.memory_routes import router as memory_router
+from agent.file_routes import router as files_router
+from agent.packages_routes import router as packages_router
 from tools.memory import extract as memory_extract
-from agent import app_settings, edit_approval, netguard, search_service, subagents, titles, wakeups
+from agent import app_settings, edit_approval, packages_approval, netguard, search_service, subagents, titles, wakeups
 from agent.runs import clear_cancelled_run, is_cancelled_run, is_paused_run, mark_cancelled_run, set_run_paused
 from agent.config import (
     list_model_items,
@@ -102,6 +104,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="AI Agent Backend", version="0.1.0", lifespan=lifespan)
 app.include_router(memory_router)
+app.include_router(packages_router)
+app.include_router(files_router)
 
 
 @app.middleware("http")
@@ -328,11 +332,11 @@ def version() -> dict[str, str]:
 
 
 @app.get("/api/artifact")
-def artifact(path: str = Query(...)) -> FileResponse:
+def artifact(path: str = Query(...), download: bool = Query(False)) -> FileResponse:
     resolved = resolve_artifact_path(path)
     if not resolved.is_file():
         raise HTTPException(status_code=404, detail="artifact not found")
-    return FileResponse(resolved)
+    return FileResponse(resolved, filename=resolved.name if download else None)
 
 
 @app.get("/api/models")
@@ -520,7 +524,11 @@ def chat_stream(payload: ChatRequest) -> StreamingResponse:
             adopt_saved_history(state, conversation_id, client_rev)
             base_rev = session_store.current_rev(conversation_id)
             # Edits waiting for manual approval are stored server-side and applied here, never taken from the client.
-            message = edit_approval.resolve_response(payload.message, saved_conversation_state(conversation_id), conversation_id)
+            saved_state = saved_conversation_state(conversation_id)
+            message = edit_approval.resolve_response(payload.message, saved_state, conversation_id)
+            message = packages_approval.resolve_response(message, saved_state, conversation_id)
+            # Whether library changes are allowed for this conversation is the server's record, never the client's.
+            state["packages_allow_all"] = bool(session_store.state_of(conversation_id).get("packages_allow_all"))
             for event in stream_turn(state, message):
                 gate.touch(owner)
                 while is_paused_run(run_id) and not is_cancelled_run(run_id):

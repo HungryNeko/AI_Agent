@@ -307,3 +307,31 @@ def test_the_database_is_readable_by_its_owner_only():
 
     mode = stat.S_IMODE(os.stat(db.db_path()).st_mode)
     assert mode == 0o600
+
+
+def test_the_files_sidebar_lists_reads_and_saves_only_conversation_files():
+    import pytest
+
+    from agent import file_browser
+
+    upload = attach("chat-1", "notes.txt", "hello")
+    run = layout.subdir("chat-1", layout.RUNS, create=True) / "run_20260101_000000_000001"
+    run.mkdir()
+    (run / "chart.png").write_bytes(b"\x89PNG\0data")
+    (run / "snippet.py").write_text("print(1)", encoding="utf-8")  # the generated script is not an output
+    save("chat-2")
+    layout.subdir("chat-2", layout.WORKSPACE, create=True)
+
+    files = file_browser.listing("chat-1")
+    assert {(item["kind"], item["name"]) for item in files} == {("upload", "notes.txt"), ("generated", "chart.png")}
+    assert next(item for item in files if item["name"] == "notes.txt")["text"] and not next(item for item in files if item["name"] == "chart.png")["text"]
+    assert [item["conversation_id"] for item in file_browser.counts()] == ["chat-1"]
+
+    assert file_browser.read_text(upload["path"])["content"] == "hello"
+    file_browser.write_text(upload["path"], "changed")
+    assert (layout.PROJECT_ROOT / upload["path"]).read_text(encoding="utf-8") == "changed"
+    for outside in ["backend/runtime/app.db", "backend/runtime/conversations/chat-1/../chat-2/x.txt", "data/settings.json", "backend/runtime/conversations/chat-1/parameters/index.json"]:
+        with pytest.raises(ValueError):
+            file_browser.resolve(outside)
+    with pytest.raises(ValueError):
+        file_browser.read_text(f"backend/runtime/conversations/chat-1/runs/run_20260101_000000_000001/chart.png")

@@ -583,7 +583,7 @@ def test_model_view_includes_python_only_when_enabled():
         mcp_mode="off",
     )
 
-    assert settings.model_view() == {"available": ["python", "shell", "todo", "memory", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]}
+    assert settings.model_view() == {"available": ["python", "shell", "packages", "todo", "memory", "createTool", "custom__*", "model", "parameterSave", "question", "approval", "agent"]}
 
 
 def test_build_openai_tools_includes_python_when_enabled():

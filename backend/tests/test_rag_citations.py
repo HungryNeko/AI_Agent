@@ -96,7 +96,9 @@ def test_short_quotes_are_not_checked_and_quotes_without_a_citation_are_ignored(
 
 
 def test_an_answer_after_a_search_must_cite_or_say_it_used_no_source():
-    assert "cites nothing" in check("The limit is 500,000.")[0]
+    long_answer = "The limit is 500,000 characters, and longer documents are cut. " * 5
+    assert "cites nothing" in check(long_answer)[0]
+    assert check("The limit is 500,000.") == []  # a one-line reply or a clarifying question has no fact to source
     assert check("Nothing relevant was found.\n\nSources: none used") == []
     assert check("没有相关内容。\n来源：无") == []
     assert check("The limit is 500,000.", searched=False) == []  # no search this turn: nothing to enforce
@@ -190,7 +192,7 @@ def test_an_answer_that_never_gets_fixed_is_delivered_with_a_notice(knowledge, m
 
 
 def test_a_search_without_any_citation_in_the_answer_is_sent_back(knowledge, monkeypatch):
-    model = ScriptedModel(tool_call({"action": "search", "query": "extraction capped"}), "It is capped at 500,000 characters.", "Capped at 500,000 [knowledge/api.md#0].")
+    model = ScriptedModel(tool_call({"action": "search", "query": "extraction capped"}), "It is capped at 500,000 characters, and anything longer is cut off by the extractor. " * 3, "Capped at 500,000 [knowledge/api.md#0].")
     monkeypatch.setattr(graph, "complete_chat_once", model)
 
     events = run(model)

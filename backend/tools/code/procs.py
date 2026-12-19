@@ -98,7 +98,7 @@ def run_tracked(
                     break
                 except subprocess.TimeoutExpired:
                     if time.monotonic() - started - grace() > timeout:
-                        raise
+                        raise subprocess.TimeoutExpired(args, timeout)  # not the 0.2 s polling step that raised just now
     except subprocess.TimeoutExpired:
         kill_tree(proc)
         proc.communicate()

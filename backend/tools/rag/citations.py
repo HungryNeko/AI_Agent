@@ -32,6 +32,7 @@ QUOTE_RE = re.compile(
 )
 BLOCKQUOTE_RE = re.compile(r"(?m)^>\s*(?P<quote>[^\n\[]{%d,600}?)\s*(?P<tag>\[[^\[\]#\n]{3,300}?#\d{1,5}\])\s*$" % MIN_QUOTE_CHARS)
 ELLIPSIS_RE = re.compile(r"\.\.\.|…|\[\s*(?:\.\.\.|…)\s*\]")
+SHORT_ANSWER_CHARS = 200  # a clarifying question or a one-line reply carries no fact that could need a source
 NO_SOURCE_RE = re.compile(r"(?im)^\W*(?:sources?\s*:\s*none(?:\s+used)?|来源\s*[:：]\s*(?:无|未使用))\W*$")
 PATH_HINT_RE = re.compile(r"/|\.(?:md|txt|json|ya?ml)$", re.IGNORECASE)
 CODE_RE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)  # a tag inside code is text about a tag, not a citation
@@ -139,7 +140,7 @@ def check_answer(
         key = (match[1], int(match[2])) if match else None
         if key in texts and quote_problem(quote, texts[key]):
             problems.append(f'The quoted text "{quote[:80]}" is not in {tag}. Quote exactly or paraphrase without quotation marks.')
-    if searched_now and not cited and not NO_SOURCE_RE.search(answer):
+    if searched_now and not cited and not NO_SOURCE_RE.search(answer) and len(answer.strip()) >= SHORT_ANSWER_CHARS:
         problems.append(
             "The answer follows a rag search but cites nothing. Cite each fact taken from the results as [path#chunk] "
             'using their `cite:` tags, or, if no result was relevant, say so and end with the line "Sources: none used".'

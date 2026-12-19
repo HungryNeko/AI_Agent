@@ -31,6 +31,7 @@ from tools.code import python as python_tool
 from tools import security
 from tools.chat import todo
 from tools.code import shell
+from tools.packages import request as packages_request
 from tools.memory import request as memory_request
 from tools.code.bridge import ToolBridge
 from tools.request import ToolRequest, parse_one_tool_call
@@ -113,6 +114,11 @@ def execute_tool_uncaught(request: ToolRequest, settings: ToolSettings) -> str:
     if request.name == "curl":
         result = curl.get(request.url, settings.curl)
         return format_curl_result(result)
+    if request.name == "packages":
+        if request.packages_request is None:
+            return 'toolError: "packages request is missing packages_request."'
+        text, operation = packages_request.handle(request.packages_request, allow_all=False, writable=settings.memory_writable)
+        return text if operation is None else f'toolError: "{operation["summary"]} needs the approval of the user, which only the chat can ask for."'
     if request.name == "shell":
         if request.shell_request is None:
             return 'toolError: "shell request is missing shell_request."'
@@ -272,7 +278,7 @@ def execute_raw_data_tool(request: ToolRequest, settings: ToolSettings) -> tuple
 
 def format_web_search_results(results: list[dict[str, Any]]) -> str:
     if not results:
-        return 'webSearchResult: "no results"'
+        return 'webSearchResult: "no results" (not an error: rewrite the query with other or fewer words, or use curl on a known page)'
     lines = ["webSearchResult:"]
     image_urls = []
     for index, item in enumerate(results, start=1):

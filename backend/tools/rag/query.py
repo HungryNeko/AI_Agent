@@ -125,6 +125,8 @@ def retrieve(
             floor = max(0.0, float(settings.min_similarity))
             rankings["vector"] = [position for position, score in hits if score >= floor and (allowed is None or position in allowed)][:pool]
             outcome.retrievers.append(f"vector[{index.embedding_label}]")
+            if index.embedding_fallback:  # the configured embedding model failed when the index was built: say so, not silently
+                outcome.notes.append(f"vector search uses the local fallback, not the configured embedding model ({index.embedding_fallback[:120]})")
     return {name: positions for name, positions in rankings.items() if positions}
 
 

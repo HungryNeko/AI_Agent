@@ -139,7 +139,7 @@ def test_blocks_secret_and_non_upload_runtime_files(tmp_path):
 
     with pytest.raises(ValueError, match="secret-bearing"):
         fileReader.read(FileReadRequest(path=".env"), settings(tmp_path))
-    with pytest.raises(ValueError, match="only uploaded files"):
+    with pytest.raises(ValueError, match="only the files of conversations"):
         fileReader.read(
             FileReadRequest(path="backend/runtime/conversations/one.json"),
             settings(tmp_path),

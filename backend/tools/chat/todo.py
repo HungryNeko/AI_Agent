@@ -29,6 +29,13 @@ class TodoRequest:
     items: tuple[TodoItem, ...] = ()
 
 
+STATUS_WORDS = {
+    "completed": "done", "complete": "done", "finished": "done", "success": "done", "succeeded": "done", "ok": "done",
+    "in_progress": "running", "in-progress": "running", "in progress": "running", "active": "running", "started": "running", "doing": "running", "working": "running",
+    "todo": "pending", "not_started": "pending", "queued": "pending", "waiting": "pending", "open": "pending",
+}
+
+
 def parse(arguments: dict[str, Any]) -> TodoRequest:
     action = str(arguments.get("action") or "").strip()
     raw = arguments.get("items")
@@ -50,7 +57,8 @@ def parse(arguments: dict[str, Any]) -> TodoRequest:
         if not isinstance(entry, dict):
             raise ValueError("every todo item must be an object with title and status.")
         title = str(entry.get("title") or "").strip()
-        status = str(entry.get("status") or "pending").strip()
+        status = str(entry.get("status") or "pending").strip().lower()
+        status = STATUS_WORDS.get(status, status)  # completed, in_progress ... mean what they say
         if not title:
             raise ValueError("every todo item needs a title.")
         if status not in STATUSES:

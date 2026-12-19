@@ -8,6 +8,7 @@ from tools.code import parameters as parameterSave
 from tools.chat import todo as todo
 from tools.code import shell
 from tools.memory import request as memory_request
+from tools.packages import request as packages_request
 from tools.web.native import NativeWebRequest
 from tools.settings import ToolSettings
 from tools.request.types import SYSTEM_TOOL_NAMES, ToolRequest
@@ -15,7 +16,7 @@ from tools.request.parse import parse_approval_request, parse_automation_request
 from tools.request.args import optional_int, require_string
 from tools.mcp.changeset import parse_change_set
 from tools.request.schemas import change_set_tool, shell_tool, curl_tool, file_editor_tool, file_reader_tool, mcp_tool, native_web_tool, python_tool, query_tool, rag_tool
-from tools.request.schemas_app import agent_tool, approval_tool, automation_tool, create_tool, history_tool, memory_tool, model_tool, parameter_tool, plan_tool, question_tool, settings_tool, todo_tool
+from tools.request.schemas_app import packages_tool, agent_tool, approval_tool, automation_tool, create_tool, history_tool, memory_tool, model_tool, parameter_tool, plan_tool, question_tool, settings_tool, todo_tool
 
 
 def build_openai_tools(settings: ToolSettings) -> list[dict[str, Any]]:
@@ -41,6 +42,8 @@ def build_openai_tools(settings: ToolSettings) -> list[dict[str, Any]]:
         tools.append(python_tool())
     if settings.python.can_model_call and settings.allows("shell"):
         tools.append(shell_tool())
+    if settings.python.can_model_call and settings.allows("packages"):
+        tools.append(packages_tool())
     if settings.file_reader.can_model_call and settings.allows("fileReader"):
         tools.append(file_reader_tool())
     if settings.file_editor.can_model_call and settings.allows("fileEditor"):
@@ -114,7 +117,7 @@ def parse_one_tool_call(raw_tool_call: object, settings: ToolSettings) -> ToolRe
     try:
         parsed_arguments = json.loads(arguments)
     except json.JSONDecodeError as exc:
-        raise ValueError("tool arguments must be valid JSON.") from exc
+        raise ValueError(f"tool arguments must be valid JSON ({exc.msg} at character {exc.pos}). Start of what was received: {arguments[:160]!r}") from exc
 
     if not isinstance(parsed_arguments, dict):
         raise ValueError("tool arguments must be a JSON object.")
@@ -156,6 +159,8 @@ def parse_one_tool_call(raw_tool_call: object, settings: ToolSettings) -> ToolRe
     if name == "curl":
         url = require_string(parsed_arguments, "url", "curl")
         return ToolRequest(id=call_id, name="curl", url=url)
+    if name == "packages":
+        return ToolRequest(id=call_id, name="packages", packages_request=packages_request.parse(parsed_arguments))
     if name == "shell":
         return ToolRequest(id=call_id, name="shell", shell_request=shell.parse(parsed_arguments))
     if name == "python":
@@ -211,7 +216,7 @@ def validate_tool_allowed(name: str, settings: ToolSettings) -> None:
         raise ValueError("rag can only be called when rag_mode is on or auto.")
     if name == "curl" and not settings.curl.can_model_call:
         raise ValueError("curl can only be called when curl_mode is auto.")
-    if name in {"python", "shell"} and not settings.python.can_model_call:
+    if name in {"python", "shell", "packages"} and not settings.python.can_model_call:
         raise ValueError("python can only be called when python_mode is auto.")
     if name == "fileReader" and not settings.file_reader.can_model_call:
         raise ValueError("fileReader can only be called when file_reader_mode is auto.")

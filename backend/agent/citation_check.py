@@ -45,8 +45,8 @@ def citation_check(state: dict[str, Any]) -> dict[str, Any]:
 
     settings = state["settings"]
     answer = str(state.get("response") or "")
-    if not settings.rag.require_citations or not answer.strip() or answer.startswith("Error:"):
-        return {}
+    if not settings.rag.require_citations or not answer.strip() or answer.startswith("Error:") or state.get("unattended"):
+        return {}  # nobody reads an automation's text for sources
     messages = list(state.get("messages") or [])
     retrieved = citations.sources_in_messages(messages)
     problems = citations.check_answer(

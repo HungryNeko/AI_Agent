@@ -422,8 +422,11 @@ def ensure_not_protected(path: Path, root: Path) -> None:
         raise ValueError("protected or secret-bearing file cannot be read.")
     if any(part in parts for part in PROTECTED_PARTS):
         raise ValueError("protected path cannot be read.")
-    if rel.startswith("backend/runtime/") and not layout.is_upload_path(rel):
-        raise ValueError("only uploaded files may be read under backend/runtime.")
+    if rel.startswith("backend/runtime/") and not layout.is_artifact_path(rel):
+        raise ValueError(
+            "under backend/runtime only the files of conversations can be read: backend/runtime/conversations/<id>/uploads, "
+            "runs (python output), mcp and workspace."
+        )
 
 
 def modern_office_suffix(suffix: str) -> str:

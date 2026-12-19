@@ -51,13 +51,18 @@ def duckduckgo_search(query: str, settings: WebSearchSettings) -> list[dict[str,
     """Search DuckDuckGo through the ddgs package. No API key is required."""
 
     DDGS = import_ddgs()
-    with DDGS() as client:
-        raw_results = client.text(
-            query,
-            safesearch="moderate",
-            max_results=settings.max_results,
-            backend="duckduckgo",
-        )
+    try:
+        with DDGS() as client:
+            raw_results = client.text(
+                query,
+                safesearch="moderate",
+                max_results=settings.max_results,
+                backend="duckduckgo",
+            )
+    except Exception as exc:  # noqa: BLE001
+        if "no results" in str(exc).lower():
+            return []  # ddgs raises when nothing matches; the model should rewrite the query, not read an error
+        raise
     return normalize_duckduckgo_results(list(raw_results or []))
 
 

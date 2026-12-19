@@ -14,6 +14,9 @@ REVIEWER_PROMPT = (
     "You are a strict approval reviewer for an AI agent. "
     "Review only whether this high-risk tool call is justified by the user request. "
     "Approve only when intent is clear, scope is narrow, and no secret/destructive action is hidden. "
+    "A file the user attached to this conversation, together with a stated purpose, authorizes processing of that file within "
+    "that purpose (reading, converting, analysing, sending it to a tool the user asked for); judge the same call on the same "
+    "attachment the same way every time. A call that is empty or malformed is refused for being malformed, not for its intent. "
     "userMessage is the current turn; earlierUserMessages (oldest first) are the first and the most recent earlier "
     "requests of the conversation, so a short reply such as 'continue' can refer to them. "
     'Return only JSON: {"approved": true|false, "reason": "short reason"}.'

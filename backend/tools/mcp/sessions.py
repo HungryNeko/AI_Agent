@@ -11,6 +11,7 @@ import httpx
 from agent.debug_log import log_event, log_exception
 from tools import security
 from tools.settings import McpSettings
+from tools.mcp import pool
 from tools.mcp.paths import trim_json
 
 
@@ -85,15 +86,11 @@ def run_stdio_session(
         terminate_process(process)
 
 
-def run_streamable_http_session(
-    server: dict[str, Any],
-    settings: McpSettings,
-    *,
-    method: str,
-    params: dict[str, Any],
-) -> dict[str, Any]:
-    session_id = ""
-    with httpx.Client(timeout=http_timeout(server, settings), follow_redirects=True) as client:
+def open_http_session(server: dict[str, Any], settings: McpSettings) -> tuple[pool.PooledSession | None, dict[str, Any] | None]:
+    """initialize + initialized. (the session, None), or (None, the server's error answer)."""
+
+    client = httpx.Client(timeout=http_timeout(server, settings), follow_redirects=True)
+    try:
         initialize_response = post_json_rpc(
             client,
             server,
@@ -111,20 +108,58 @@ def run_streamable_http_session(
         )
         session_id = str(initialize_response.pop("_session_id", ""))
         if "error" in initialize_response:
-            return initialize_response
-        post_json_rpc(
-            client,
-            server,
-            {"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}},
-            session_id=session_id,
-        )
-        return post_json_rpc(
-            client,
-            server,
-            {"jsonrpc": "2.0", "id": 2, "method": method, "params": params},
-            expected_id=2,
-            session_id=session_id,
-        )
+            client.close()
+            return None, initialize_response
+        post_json_rpc(client, server, {"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}}, session_id=session_id)
+    except BaseException:
+        client.close()
+        raise
+    return pool.PooledSession(client, session_id), None
+
+
+def run_streamable_http_session(
+    server: dict[str, Any],
+    settings: McpSettings,
+    *,
+    method: str,
+    params: dict[str, Any],
+) -> dict[str, Any]:
+    """One request on a kept session. A session the server has forgotten (404) or a broken connection is replaced once."""
+
+    failed: dict[str, Any] = {}
+
+    def opener() -> pool.PooledSession | None:
+        session, error = open_http_session(server, settings)
+        failed["error"] = error
+        return session
+
+    for attempt in (1, 2):
+        session = pool.acquire(server, opener)
+        if session is None:
+            return failed["error"]
+        request_id = session.next_id()
+        try:
+            return post_json_rpc(
+                session.client,
+                server,
+                {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params},
+                expected_id=request_id,
+                session_id=session.session_id,
+            )
+        except httpx.HTTPStatusError as exc:
+            pool.drop(server)
+            if exc.response.status_code == 413:
+                raise ValueError(
+                    f"the MCP server refused the request as too large (413; about {len(json.dumps(params, default=str)) // 1024} KB sent). "
+                    "Send less: smaller or compressed images, fewer items per call, or several calls."
+                ) from exc
+            if exc.response.status_code != 404 or attempt == 2:
+                raise
+        except (httpx.TransportError, TimeoutError):
+            pool.drop(server)
+            if attempt == 2:
+                raise
+    raise RuntimeError("unreachable")
 
 
 def post_json_rpc(

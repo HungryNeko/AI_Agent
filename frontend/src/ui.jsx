@@ -187,19 +187,64 @@ export function Segmented({ options, value, onChange, ariaLabel = "" }) {
  * Width of one resizable pane, remembered across reloads.
  * side "start": the pane is before the divider (drag right = wider); "end": after it.
  */
+// Phone-sized windows (the same limit as styles/mobile.css): side panels are drawers over the page.
+export function isNarrow() {
+  return typeof window !== "undefined" && window.innerWidth < 760;
+}
+
+// Picking something inside a drawer shows it (the page behind is what the user wanted).
+const DRAWER_CHOICE = ".historyItem, .fileItem, .providerItem, .serverItem";
+const DRAWER_AREA = ".historyPane, .filesPane, .fileListPane, .importPane, .providerPane, .serverListPane, .mcpForm, .resizer";
+
 export function usePane(key, { size = 300, min = 200, max = 640, side = "start", collapsed = false } = {}) {
   const [state, setState] = useState(() => {
     const saved = readStored(`pane:${key}`, null);
-    // On a phone-sized window side panels start hidden; the divider tab brings them back.
-    const narrow = typeof window !== "undefined" && window.innerWidth < 760;
     return {
       size: Math.min(max, Math.max(min, Number(saved?.size) || size)),
-      collapsed: typeof saved?.collapsed === "boolean" ? saved.collapsed : collapsed || narrow,
+      // On a phone a drawer always starts closed, whatever the desktop layout was; the edge tab opens it.
+      collapsed: isNarrow() ? true : typeof saved?.collapsed === "boolean" ? saved.collapsed : collapsed,
     };
   });
+  // Follows the window: the page may be narrowed (or a phone rotated) after it was loaded with the panel open.
+  const [narrow, setNarrow] = useState(isNarrow);
   useEffect(() => {
-    writeStored(`pane:${key}`, state);
-  }, [key, state]);
+    const onResize = () => setNarrow(isNarrow());
+    const query = window.matchMedia("(max-width: 759px)"); // the same limit as styles/mobile.css
+    window.addEventListener("resize", onResize);
+    query.addEventListener("change", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      query.removeEventListener("change", onResize);
+    };
+  }, []);
+  useEffect(() => {
+    if (narrow) setState((current) => (current.collapsed ? current : { ...current, collapsed: true })); // a drawer starts closed
+  }, [narrow]);
+  useEffect(() => {
+    if (!narrow) writeStored(`pane:${key}`, state); // the phone's closed drawers must not collapse the desktop panes
+  }, [key, state, narrow]);
+  const openedAt = useRef(0);
+  useEffect(() => {
+    if (state.collapsed || !narrow) return undefined;
+    openedAt.current = Date.now();
+    const close = (event) => {
+      // The click that opened the drawer reaches this listener too (React has already re-rendered, even replaced the icon that
+      // was clicked), so a click right after opening is never "outside". The path is read from the event: it still lists the
+      // clicked element's ancestors when the element itself is gone from the page.
+      if (Date.now() - openedAt.current < 400) return;
+      const path = event.composedPath().filter((node) => node instanceof Element);
+      const inside = path.some((node) => node.matches(DRAWER_AREA));
+      const chose = path.some((node) => node.matches(DRAWER_CHOICE));
+      if (!inside || chose) setState((current) => ({ ...current, collapsed: true }));
+    };
+    const escape = (event) => event.key === "Escape" && setState((current) => ({ ...current, collapsed: true }));
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("click", close);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [state.collapsed, narrow]);
   const setSize = useCallback((next) => setState((current) => ({ ...current, size: Math.min(max, Math.max(min, Math.round(next))) })), [min, max]);
   const toggle = useCallback(() => setState((current) => ({ ...current, collapsed: !current.collapsed })), []);
   const setCollapsed = useCallback((value) => setState((current) => ({ ...current, collapsed: Boolean(value) })), []);
@@ -247,7 +292,7 @@ export function Resizer({ pane, label = "" }) {
   const pointsLeft = pane.side === "start" ? !pane.collapsed : pane.collapsed;
   return (
     <div
-      className={`resizer${pane.collapsed ? " collapsed" : ""}`}
+      className={`resizer side-${pane.side}${pane.collapsed ? " collapsed" : ""}`}
       role="separator"
       aria-orientation="vertical"
       aria-label={label}

@@ -35,7 +35,7 @@ def httpx_get(url: str, settings: CurlSettings) -> dict[str, Any]:
         url,
         timeout=settings.timeout_seconds,
         follow_redirects=True,
-        headers={"Accept": "application/json, text/plain, */*"},
+        headers={"Accept": "application/json, text/plain, */*", "User-Agent": "Mozilla/5.0 (compatible; AI-Agent/1.0)"},  # some sites answer 406 to a request with none
     )
     body_bytes = response.content[: settings.max_bytes]
     truncated = len(response.content) > settings.max_bytes

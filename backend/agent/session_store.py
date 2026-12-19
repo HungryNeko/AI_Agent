@@ -191,6 +191,18 @@ def add_event(conversation_id: str, event: dict[str, Any], *, state_updates: dic
     return read_conversation(clean)
 
 
+def merge_state(conversation_id: str, updates: dict[str, Any]) -> None:
+    """Add keys to the saved chat state (the server remembers a user's choice, such as allowing library changes)."""
+
+    clean = validate_id(conversation_id)
+    with transaction() as connection:
+        if store.header_row(connection, clean) is None:
+            return
+        state = dict(store.state_of(clean))
+        state.update(updates)
+        store.update(connection, clean, state=state)
+
+
 def set_auto_title(conversation_id: str, title: str) -> None:
     """Apply a generated title unless the user renamed the conversation meanwhile."""
 

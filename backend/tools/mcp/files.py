@@ -89,8 +89,11 @@ def resolve_uploaded_file_reference(reference: str) -> Path:
         clean = clean.split("?", 1)[0]
 
     path = resolve_project_path(clean)
-    if not layout.is_upload_path(relative_to_project(path)):
-        raise ValueError("mcp file base64 placeholders may only read uploaded files.")
+    if not layout.is_artifact_path(relative_to_project(path)):
+        raise ValueError(
+            "mcp *_from_file arguments may only read uploaded files and files made in a conversation "
+            "(backend/runtime/conversations/<id>/uploads, runs, mcp or workspace); other paths are refused."
+        )
     if not path.is_file():
         raise ValueError(f"mcp uploaded file was not found: {relative_to_project(path)}")
     return path

@@ -16,6 +16,7 @@ from tools import security
 from tools.code import parameters as parameterSave
 from tools.code import procs as procs
 from tools.code.bridge import BRIDGE_HELPER_SOURCE
+from tools.packages import envs
 from tools.settings import DEFAULT_ARTIFACT_ROOT, PythonSettings
 
 DESTRUCTIVE_METHODS = {"remove", "unlink", "rmdir", "rmtree", "removedirs"}
@@ -60,7 +61,7 @@ def run(
         security.hand_over(run_dir, *([workspace] if workspace is not None else []))
     with bridge.serve(bridge_dir) if bridge is not None else contextlib.nullcontext():
         completed = procs.run_tracked(
-            [sys.executable, "-I", str(script_path)],
+            [str(envs.active_interpreter()), "-I", str(script_path)],  # the environment chosen on the Libraries page
             cwd=run_dir,
             env=build_child_env(run_dir, workspace, bridge_dir, unprivileged=bool(launch)),
             **launch,
@@ -251,7 +252,7 @@ def _audit(event, args):
             raise RuntimeError("protected secret file cannot be opened")
         is_write = any(flag in mode for flag in ("w", "a", "+", "x"))
         if is_write and not _writable(target_text):
-            raise RuntimeError("file writes are only allowed inside AI_AGENT_PYTHON_ARTIFACT_DIR or WORKSPACE")
+            raise RuntimeError("file writes are only allowed in the current folder (AI_AGENT_PYTHON_ARTIFACT_DIR) or in WORKSPACE; write there instead of copying elsewhere, or use the shell tool for other places")
 
 
 sys.addaudithook(_audit)

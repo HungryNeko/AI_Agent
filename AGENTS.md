@@ -77,6 +77,8 @@ the server separately saves the full conversation (header row + numbered events)
 - `frontend/src/main.jsx`: the small React application bootstrap.
 - `frontend/src/App.jsx`: the React UI, API calls, SSE parsing, conversation state,
   uploads, mentions, settings, automation, and MCP configuration.
+- `frontend/src/PackagesView.jsx` (Libraries page), `FilesPane.jsx` (the chat's Files sidebar), `MemoryPanel.jsx`, `RagPanel.jsx`;
+  `styles/mobile.css` is the phone layout (under 760px, made to sit inside another system: one top row with a menu button and the conversation name, the page menu folded behind that button, no frames, side panels as drawers, composer tools folded). Test it with real input events (Edge DevTools protocol), not with `element.click()`.
 - `frontend/src/ui.jsx`: shared UI primitives: `PopPill` (pill button + popover), `Pill`, `MenuItem`, `StepSlider`,
   `Segmented`, and the resizable panes (`usePane`, `Resizer`, `splitColumns`; widths and collapsed state are kept in
   localStorage).
@@ -140,6 +142,17 @@ rebuild the RAG index so the new content is searchable.
   in the conversation's workspace folder, at the current security level (not L1; unprivileged user at L2; the backend itself
   at L3), environment scrubbed of the backend's secrets, timeout 60 s (max 900), only commands that wipe a system or disk are
   refused; a high-risk request for aiReview.
+- `packages` (Agent mode, on with python mode; not for sub-agents or automations): Python environments and libraries
+  (`tools/packages/`). Reads run at once (`envs`, `list`, `outdated`, `mirror`, `plan`); changes (`install`, `upgrade`,
+  `uninstall`, `createEnv`, `useEnv`, `deleteEnv`, `setMirror`) never run in the tool: the graph pauses the turn with an
+  `approval_request` (`source: "packages"`, the operations in `pending_ops`, packages and the estimated download size from
+  `pip install --dry-run --report` plus header sizes), and `agent/packages_approval.py` makes the saved changes on the server
+  after the user approves. "Approve, don't ask again in this chat" stores `packages_allow_all` in the saved state (the server
+  reads it back each turn, never the client); `deleteEnv` and `setMirror` always ask. Only plain requirement specifiers are
+  accepted (no URLs, paths or pip options). The backend's own environment (`system`) is read-only: libraries go into virtual
+  environments under `backend/runtime/user_data/envs/`, and the active one (chosen on the Libraries page or by `useEnv`) is the
+  interpreter of `python` and the PATH of `shell`. pip runs at the current security level (not L1; the unprivileged user at L2).
+  The Libraries page uses `agent/packages_routes.py` (`/api/packages`).
 - `python`: calculations, analysis, local reads/network use, plots, and artifacts under
   `backend/runtime/conversations/<id>/runs`; obvious destructive behavior and direct writes outside
   the run directory are blocked. Each call gets a fresh run directory; state that must outlive a call goes in
@@ -157,7 +170,13 @@ rebuild the RAG index so the new content is searchable.
 - `fileEditor`: project-scoped `list`, `read`, `write`, `replace`, `insertAfter`,
   `insertBefore`, and `append`; no delete/move/rename. It protects `.git`, secrets,
   runtime output, and dependency directories.
-- `mcp`: lists/calls configured stdio or Streamable HTTP MCP servers. Runtime callers
+- `mcp`: lists/calls configured stdio or Streamable HTTP MCP servers. Tools load on demand (`tools/mcp/catalog.py`): `listTools`
+  gives the model a short index (name, required arguments, one line; `query` narrows it), `describeTool` the full schema of one
+  tool; a server's tools are cached for ten minutes, and Streamable HTTP sessions are kept for two minutes (`tools/mcp/pool.py`)
+  so a call is one request. Each index and definition carries a fingerprint (`[listing …]`, `[definition …]`); when the same
+  one is already in the conversation's tool messages, the graph replaces the repeat with a short "unchanged" note
+  (`catalog.deduplicate`), and sends it in full again if it changed or the context was compressed. Python's `list_mcp_tools`
+  still returns the server's whole answer. Runtime callers
   cannot supply arbitrary server commands. Uploaded files can be converted to base64
   for supported MCP arguments, and returned images become local artifacts.
 - `changeSet` (offered with `mcp` while `change_set.enabled`, the default): MCP writes as steps of `do`, `check` and `undo`
@@ -328,6 +347,9 @@ It prefers `.venv/bin/python` and supports an explicit `AI_AGENT_PYTHON` overrid
 - automation definitions and run history;
 - MCP list/test/upsert/import/delete.
 - provider model refresh and user-created tool management;
+- `/api/memory` (core memory, long-term memories), `/api/packages` (environments, libraries, mirror) and `/api/files`
+  (the Files sidebar: a conversation's uploads and generated files, reading and saving a text file; downloads use
+  `/api/artifact?path=...&download=true`);
 - `GET /api/conversations/{id}/live` (SSE for sub-agent updates and wake turns) and `/subagents` endpoints.
 
 When adding an API capability, update both the Pydantic request model/server route and

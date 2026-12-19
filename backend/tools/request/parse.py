@@ -141,9 +141,14 @@ def parse_file_edit(arguments: dict[str, Any]) -> FileEditRequest:
 
 
 def parse_mcp_request(arguments: dict[str, Any]) -> McpRequest:
+    if not str(arguments.get("action") or "").strip():
+        raise ValueError(
+            "mcp needs `action`: listServers, listTools (server, optional query), describeTool (server, tool) or "
+            "callTool (server, tool, arguments)."
+        )
     action = require_string(arguments, "action", "mcp")
-    if action not in {"listServers", "listTools", "callTool"}:
-        raise ValueError("mcp action must be one of: listServers, listTools, callTool.")
+    if action not in {"listServers", "listTools", "describeTool", "callTool"}:
+        raise ValueError("mcp action must be one of: listServers, listTools, describeTool, callTool.")
     raw_arguments = arguments.get("arguments", {})
     if raw_arguments is None:
         raw_arguments = {}
@@ -154,6 +159,7 @@ def parse_mcp_request(arguments: dict[str, Any]) -> McpRequest:
         server=optional_string(arguments.get("server")),
         tool=optional_string(arguments.get("tool")),
         arguments=raw_arguments,
+        query=optional_string(arguments.get("query")),
     )
 
 

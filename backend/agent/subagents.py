@@ -41,7 +41,7 @@ RESULT_LIMIT_CHARS = 8000  # what the main agent sees of a result
 EVENT_LIMIT = 300
 FINISHED = {"done", "failed", "cancelled", "timeout", "interrupted"}
 ACTIVE = {"queued", "running"}
-BLOCKED_TOOLS = ("agent", "approval", "plan", "todo", "memory")  # no recursion, nobody to ask, no plan mode, no checklist of their own
+BLOCKED_TOOLS = ("agent", "approval", "plan", "todo", "memory", "packages")  # no recursion, nobody to ask, no plan mode, no checklist of their own
 
 _SLOTS = threading.BoundedSemaphore(MAX_RUNNING_TOTAL)
 
@@ -346,9 +346,10 @@ class SubagentManager:
         with self._lock:
             active = sum(1 for a in self._agents.get(conversation_id, {}).values() if a.status in ACTIVE)
             if active + len(tasks) > MAX_PER_CONVERSATION:
+                room = MAX_PER_CONVERSATION - active
                 raise ValueError(
-                    f"at most {MAX_PER_CONVERSATION} agents may run at once in a conversation "
-                    f"({active} active); wait for or cancel some first."
+                    f"{len(tasks)} new agent(s) were requested but at most {MAX_PER_CONVERSATION} may run at once in a conversation "
+                    f"and {active} are running now: start at most {max(room, 0)} (the rest in a later call), or wait for or cancel some first."
                 )
             created: list[SubAgent] = []
             for task in tasks:

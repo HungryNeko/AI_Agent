@@ -41,7 +41,11 @@ def require_server(name: str, settings: McpSettings) -> dict[str, Any]:
         raise ValueError("mcp action requires server.")
     servers = load_config(settings)
     if server_name not in servers:
-        raise ValueError(f"mcp server is not configured: {server_name}")
+        same = [name for name in servers if name.casefold() == server_name.casefold()]  # RENT for Rent
+        if len(same) == 1:
+            server_name = same[0]
+        else:
+            raise ValueError(f"mcp server is not configured: {server_name}. Configured: {', '.join(sorted(servers)) or 'none'}.")
     server = servers[server_name]
     if not server.get("enabled", True):
         raise ValueError(f"mcp server is disabled: {server_name}")

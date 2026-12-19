@@ -199,8 +199,8 @@ def is_upload_path(relative: str) -> bool:
 
 
 def is_artifact_path(relative: str) -> bool:
-    """True for files of a conversation's folder that the artifact endpoint may serve: uploads and the artifacts of
-    python and MCP calls (`runs/`, `mcp/`)."""
+    """True for files of a conversation's folder that the artifact endpoint may serve: uploads, the artifacts of python and
+    MCP calls (`runs/`, `mcp/`) and the workspace."""
 
     clean = relative.replace("\\", "/").lstrip("/")
-    return is_upload_path(clean) or bool(re.fullmatch(r"backend/runtime/conversations/[^/]+/(runs|mcp)/.+", clean))
+    return is_upload_path(clean) or bool(re.fullmatch(r"backend/runtime/conversations/[^/]+/(runs|mcp|workspace)/.+", clean))

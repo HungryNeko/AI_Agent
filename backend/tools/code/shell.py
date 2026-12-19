@@ -19,6 +19,7 @@ from agent import layout
 from tools import security
 from tools.code import procs
 from tools.code import python as python_tool
+from tools.packages import config, envs
 from tools.settings import PythonSettings
 
 DEFAULT_TIMEOUT = 60.0
@@ -70,6 +71,12 @@ def build_env(run_dir: Path, workspace: Path, *, unprivileged: bool) -> dict[str
             env[key] = os.environ[key]
     if not unprivileged and os.environ.get("HOME"):
         env["HOME"] = os.environ["HOME"]  # git, pip and conda keep their settings there
+    # The chosen Python environment comes first on PATH, so `python` and `pip` in a command are its own, and the chosen mirror.
+    name = envs.active_name()
+    if name != config.SYSTEM:
+        env["PATH"] = str(envs.bin_dir(name)) + os.pathsep + env.get("PATH", "")
+        env["VIRTUAL_ENV"] = str(envs.env_dir(name))
+    env.update(config.index_env())
     return env
 
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import rehypeKatex from "rehype-katex";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -18,6 +18,7 @@ import {
   Database,
   Download,
   FileText,
+  FolderOpen,
   GitBranch,
   Globe,
   GripVertical,
@@ -33,6 +34,8 @@ import {
   Pause,
   Pencil,
   Play,
+  Package,
+  Menu,
   Plug,
   Plus,
   RefreshCw,
@@ -54,6 +57,8 @@ import { currentOperation, toolPreviewText } from "./operationPreview.js";
 import { MenuItem, Pill, PopPill, Resizer, Segmented, StepSlider, splitColumns, usePane } from "./ui.jsx";
 import RagPanel, { formatRagRefreshStatus } from "./RagPanel.jsx";
 import MemoryPanel from "./MemoryPanel.jsx";
+import PackagesView from "./PackagesView.jsx";
+import FilesPane from "./FilesPane.jsx";
 
 const API_BASE = import.meta.env.VITE_API_BASE || "";
 // Events fetched per page; long conversations load newest-first and fetch older pages on scroll-up.
@@ -118,6 +123,8 @@ const TEXT = {
 
 function App() {
   const [tab, setTab] = useState("chat");
+  const [navOpen, setNavOpen] = useState(false); // phone: the page menu is folded until the menu button is pressed
+  const [chatTitle, setChatTitle] = useState("");
   const [visited, setVisited] = useState({ chat: true });
   const [models, setModels] = useState([]);
   const [nativeWebProviders, setNativeWebProviders] = useState([]);
@@ -128,6 +135,18 @@ function App() {
   const settingsSaveTimerRef = useRef(null);
   const label = useLabel(language);
   const text = useText(language);
+
+  function pickTab(id) {
+    setTab(id);
+    setNavOpen(false);
+  }
+
+  useEffect(() => {
+    if (!navOpen) return undefined;
+    const close = (event) => { if (!event.composedPath().some((node) => node instanceof Element && node.matches(".tabs, .navToggle"))) setNavOpen(false); };
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
+  }, [navOpen]);
 
   function openSettings(section) {
     setTab("system");
@@ -204,18 +223,21 @@ function App() {
   return (
     <main className="appShell">
       <header className="topbar">
+        <button className="iconButton navToggle" type="button" onClick={() => setNavOpen((open) => !open)} aria-expanded={navOpen} title={text("菜单", "Menu")}><Menu size={18} /></button>
+        <span className="topbarTitle">{tab === "chat" ? chatTitle : { data: label("data"), config: label("config"), automation: label("automation"), mcp: label("mcp"), packages: text("库", "Libraries"), tools: label("tools"), system: label("settings") }[tab]}</span>
         <div>
           <h1>AI AGENT</h1>
           <p>对话、工具、RAG、技能、记忆、知识和 MCP</p>
         </div>
-        <nav className="tabs" aria-label="Main views">
-          <TabButton active={tab === "chat"} onClick={() => setTab("chat")} icon={<Send size={16} />} label={label("chat")} />
-          <TabButton active={tab === "data"} onClick={() => setTab("data")} icon={<Database size={16} />} label={label("data")} />
-          <TabButton active={tab === "config"} onClick={() => setTab("config")} icon={<Brain size={16} />} label={label("config")} />
-          <TabButton active={tab === "automation"} onClick={() => setTab("automation")} icon={<RefreshCw size={16} />} label={label("automation")} />
-          <TabButton active={tab === "mcp"} onClick={() => setTab("mcp")} icon={<Plug size={16} />} label={label("mcp")} />
-          <TabButton active={tab === "tools"} onClick={() => setTab("tools")} icon={<Wrench size={16} />} label={label("tools")} />
-          <TabButton active={tab === "system"} onClick={() => setTab("system")} icon={<Settings size={16} />} label={label("settings")} />
+        <nav className={`tabs${navOpen ? " open" : ""}`} aria-label="Main views">
+          <TabButton active={tab === "chat"} onClick={() => pickTab("chat")} icon={<Send size={16} />} label={label("chat")} />
+          <TabButton active={tab === "data"} onClick={() => pickTab("data")} icon={<Database size={16} />} label={label("data")} />
+          <TabButton active={tab === "config"} onClick={() => pickTab("config")} icon={<Brain size={16} />} label={label("config")} />
+          <TabButton active={tab === "automation"} onClick={() => pickTab("automation")} icon={<RefreshCw size={16} />} label={label("automation")} />
+          <TabButton active={tab === "mcp"} onClick={() => pickTab("mcp")} icon={<Plug size={16} />} label={label("mcp")} />
+          <TabButton active={tab === "packages"} onClick={() => pickTab("packages")} icon={<Package size={16} />} label={text("库", "Libraries")} />
+          <TabButton active={tab === "tools"} onClick={() => pickTab("tools")} icon={<Wrench size={16} />} label={label("tools")} />
+          <TabButton active={tab === "system"} onClick={() => pickTab("system")} icon={<Settings size={16} />} label={label("settings")} />
         </nav>
       </header>
 
@@ -229,6 +251,7 @@ function App() {
           text={text}
           onSettingsChanged={reloadSettings}
           onModelsChanged={reloadModels}
+          onTitleChange={setChatTitle}
           onOpenSettings={openSettings}
         />
       </TabPane>
@@ -236,6 +259,7 @@ function App() {
       <TabPane id="config" tab={tab} visited={visited}><ConfigView text={text} onSaved={reloadModels} /></TabPane>
       <TabPane id="automation" tab={tab} visited={visited}><AutomationView options={options} setOptions={setOptions} text={text} /></TabPane>
       <TabPane id="mcp" tab={tab} visited={visited}><McpView text={text} /></TabPane>
+      <TabPane id="packages" tab={tab} visited={visited}><PackagesView text={text} request={fetchJson} /></TabPane>
       <TabPane id="tools" tab={tab} visited={visited}><CustomToolsView text={text} /></TabPane>
       <TabPane id="system" tab={tab} visited={visited}><SettingsView theme={theme} setTheme={setTheme} language={language} setLanguage={setLanguage} options={options} setOptions={setOptions} models={models} text={text} /></TabPane>
     </main>
@@ -262,7 +286,7 @@ function TabButton({ active, onClick, icon, label }) {
   );
 }
 
-function ChatView({ models, nativeWebProviders = [], options, setOptions, label, text, onSettingsChanged, onModelsChanged, onOpenSettings }) {
+function ChatView({ models, nativeWebProviders = [], options, setOptions, label, text, onSettingsChanged, onModelsChanged, onOpenSettings, onTitleChange }) {
   const [message, setMessage] = useState("");
   const [attachments, setAttachments] = useState([]);
   const [events, setEvents] = useState([]);
@@ -294,6 +318,11 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
   const [conversationModel, setConversationModel] = useState("");
   const [conversations, setConversations] = useState([]);
   const [historyStatus, setHistoryStatus] = useState("");
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const filesPane = usePane("chat-files", { size: 320, min: 240, max: 560, side: "end", collapsed: true });
+  const [fileCount, setFileCount] = useState(0);
+  const [fileTick, setFileTick] = useState(0);
+  const filesAutoOpened = useRef("");
   const historyPane = usePane("chat-history", { size: 280, min: 200, max: 480, side: "start" });
   const [security, setSecurity] = useState(null);
   const [securityError, setSecurityError] = useState("");
@@ -344,6 +373,15 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
   liveHandlerRef.current = handleLiveEvent;
 
   const displayPlan = livePlan || state?.plan || null;
+  useEffect(() => { if (!busy) setFileTick((tick) => tick + 1); }, [busy, conversationId]);
+  const handleFileCount = useCallback((count) => {
+    setFileCount(count);
+    // The first time this conversation has files, show them (on a phone the badge on the header button is enough).
+    if (count > 0 && conversationId && filesAutoOpened.current !== conversationId && window.innerWidth >= 760) {
+      filesAutoOpened.current = conversationId;
+      filesPane.setCollapsed(false);
+    }
+  }, [conversationId, filesPane.setCollapsed]);
   const todos = latestTodos(events, state);
 
   useEffect(() => {
@@ -925,6 +963,7 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
       status: response.status,
       action: pendingQuestion.action,
       text: response.text || "",
+      ...(response.scope ? { scope: response.scope } : {}),
     };
     const approved = payload.status === "approved";
     const edits = pendingQuestion.source === "fileEditor" && Array.isArray(pendingQuestion.pending_edits) ? pendingQuestion.pending_edits : null;
@@ -1009,9 +1048,11 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
   const updateOption = (key, value) => setOptions((current) => ({ ...current, [key]: value }));
   const nativeReady = nativeWebProviders.includes(String(modelNow).split(":")[0]);
   const currentTitle = conversations.find((item) => item.id === conversationId)?.title;
+  const headerTitle = conversationId ? (currentTitle || text("对话", "Chat")) : label("newChat");
+  useEffect(() => { onTitleChange?.(headerTitle); }, [headerTitle, onTitleChange]);
 
   return (
-    <section className="chatLayout" style={{ gridTemplateColumns: splitColumns(historyPane, "r", null) }}>
+    <section className="chatLayout" style={{ gridTemplateColumns: splitColumns(historyPane, "r", null, "r", filesPane) }}>
       <aside className="historyPane" aria-hidden={historyPane.collapsed || undefined}>
         <div className="paneHeader">
           <h2>{label("history")}</h2>
@@ -1116,6 +1157,9 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
         <div className="chatHeader">
           <h2>{conversationId ? (currentTitle || text("对话", "Chat")) : label("newChat")}</h2>
           <span>{modelName}</span>
+          <button className="iconButton filesToggle" type="button" onClick={filesPane.toggle} title={text("文件", "Files")} aria-pressed={!filesPane.collapsed}>
+            <FolderOpen size={16} />{fileCount > 0 && <b className="countBadge">{fileCount}</b>}
+          </button>
         </div>
         <div className="stream" ref={outputRef} onScroll={trackScroll}>
           {events.length === 0 && <div className="emptyState">输入消息，或用 @ 指定工具、历史、技能、记忆和知识。</div>}
@@ -1197,7 +1241,7 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
               onFocus={loadMentionOptions}
               placeholder="输入消息，Enter 发送，Shift+Enter 换行..."
             />
-            <div className="composerBar">
+            <div className={`composerBar${toolsOpen ? " toolsOpen" : ""}`}>
               <div className="composerGroup">
                 <PopPill iconOnly icon={<Plus size={16} />} title={text("添加", "Add")} width={230}>
                   {({ close }) => (
@@ -1238,6 +1282,7 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
                   <SecurityControl security={security} error={securityError} onChange={changeSecurity} text={text} />
                 </PopPill>
                 <Pill icon={<SlidersHorizontal size={15} />} title={text("全部设置", "All settings")} onClick={() => onOpenSettings("chat")} />
+                <Pill className="composerMore" icon={<Wrench size={15} />} active={toolsOpen} title={text("工具与设置（手机上折叠）", "Tools and settings (folded on a phone)")} onClick={() => setToolsOpen((open) => !open)} />
               </div>
               <div className="composerGroup right">
                 {busy && <span className="busyTag" title={text("本轮已运行", "Running for")}><span className="spinner" />{formatElapsed(elapsed)}</span>}
@@ -1318,6 +1363,18 @@ function ChatView({ models, nativeWebProviders = [], options, setOptions, label,
         </form>
         <ImagePreview image={previewImage} onClose={() => setPreviewImage(null)} />
       </div>
+      <Resizer pane={filesPane} label={text("调整文件栏宽度", "Resize files")} />
+      <aside className="filesPane" aria-hidden={filesPane.collapsed || undefined}>
+        <FilesPane
+          conversationId={conversationId}
+          refreshKey={fileTick}
+          apiBase={API_BASE}
+          request={fetchJson}
+          text={text}
+          onCount={handleFileCount}
+          onOpenConversation={openConversation}
+        />
+      </aside>
     </section>
   );
 }
@@ -1810,7 +1867,7 @@ function ApprovalDialog({ approval, busy, onRespond, text }) {
   const edits = approval.source === "fileEditor" && Array.isArray(approval.pending_edits) ? approval.pending_edits : null;
   const editPaths = edits ? [...new Set(edits.map((edit) => edit.path))].join(", ") : "";
   const actionText = edits ? text(`应用 ${edits.length} 处文件修改：${editPaths}`, `Apply ${edits.length} file edit${edits.length === 1 ? "" : "s"}: ${editPaths}`) : approval.action;
-  const titleText = approval.title || (edits ? text("批准文件修改", "Approve file edits") : text("确认执行操作", "Confirm action"));
+  const titleText = approval.title || (edits ? text("批准文件修改", "Approve file edits") : approval.source === "packages" ? text("批准库的变更", "Approve library changes") : text("确认执行操作", "Confirm action"));
   const riskLabel = { low: text("低风险", "Low risk"), medium: text("中等风险", "Medium risk"), high: text("高风险", "High risk") }[risk];
 
   if (minimized) {
@@ -1850,6 +1907,11 @@ function ApprovalDialog({ approval, busy, onRespond, text }) {
           <button className="secondaryButton dangerButton" type="button" onClick={() => onRespond({ status: "rejected", text: note.trim() })} disabled={busy}>
             <X size={15} /><span>{text("拒绝", "Reject")}</span>
           </button>
+          {approval.source === "packages" && approval.can_allow_all && (
+            <button className="secondaryButton" type="button" onClick={() => onRespond({ status: "approved", text: note.trim(), scope: "conversation" })} disabled={busy} title={text("本对话里之后的安装、升级、卸载不再询问（删除环境和换镜像仍会询问）", "Installs, upgrades and removals in this chat are no longer asked about (deleting an environment and changing the mirror still are)")}>
+              <Check size={15} /><span>{text("批准，本对话不再询问", "Approve, don't ask again in this chat")}</span>
+            </button>
+          )}
           <button className="primaryButton" type="button" onClick={() => onRespond({ status: "approved", text: note.trim() })} disabled={busy}>
             <Check size={15} /><span>{text("批准", "Approve")}</span>
           </button>

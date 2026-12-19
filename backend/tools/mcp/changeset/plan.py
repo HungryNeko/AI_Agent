@@ -73,7 +73,10 @@ def parse_step(raw: Any, default_id: str, default_server: str) -> Step:
     if irreversible and undo:
         raise ValueError(f"step {step_id} is marked irreversible, so it cannot have an undo.")
     if not irreversible and not undo:
-        raise ValueError(f"step {step_id} needs an undo call, or irreversible=true if it cannot be undone.")
+        raise ValueError(
+            f"step {step_id} needs an undo call (the call that reverses the write, e.g. the same update with the old value "
+            f"\"$%s.before.item.price\"), or irreversible=true if it cannot be undone." % step_id
+        )
     return Step(
         id=step_id,
         do=parse_call(raw.get("do"), default_server, f"step {step_id} do"),

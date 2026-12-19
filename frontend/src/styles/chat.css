@@ -226,6 +226,7 @@
 
 .streamTurn {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a wide table or code block must not widen the whole turn */
   gap: 10px;
   margin-bottom: 20px;
 }
@@ -1518,4 +1519,124 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* ---------- Files sidebar of the chat ---------- */
+.filesPane {
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.filesPane[aria-hidden="true"] {
+  visibility: hidden;
+  padding: 0;
+  border-width: 0;
+}
+
+.filesToggle {
+  position: relative;
+  margin-left: auto;
+}
+
+.countBadge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+}
+
+.fileRows {
+  display: grid;
+  gap: 1px;
+  margin: 2px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.fileRow {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 4px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.fileRow:hover {
+  background: var(--surface-3);
+}
+
+.fileRowName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileRow small,
+.otherConversation small {
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.otherConversation .quietButton {
+  width: 100%;
+  font-weight: 500;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+}
+
+.otherTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.openConversation {
+  justify-self: start;
+}
+
+.otherFiles {
+  display: grid;
+  gap: 4px;
+  padding: 4px 0 4px 10px;
+}
+
+.fileEditorDialog {
+  width: min(900px, 94vw);
+}
+
+.fileEditorText {
+  width: 100%;
+  min-height: 52vh;
+  box-sizing: border-box;
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.fileRows,
+.fileRows > li,
+.fileGroupBlock,
+.otherFiles,
+.filesPanel {
+  min-width: 0;
 }
